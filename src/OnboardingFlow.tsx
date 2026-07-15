@@ -1,0 +1,1295 @@
+import { useMemo, useState } from "react";
+import "./OnboardingFlow.css";
+
+export type GroupRole = "admin" | "member";
+
+export type Gender = "male" | "female";
+
+export type CircleGroup = {
+  id: string;
+  name: string;
+  description: string;
+  inviteCode: string;
+  createdAt: string;
+};
+
+export type GroupMembership = {
+  groupId: string;
+  role: GroupRole;
+};
+
+export type AppUser = {
+  name: string;
+  email: string;
+  gender: Gender;
+  birthday: string;
+  university: string;
+  facultyDepartment: string;
+  grade: string;
+  introduction: string;
+  groups: GroupMembership[];
+  activeGroupId: string;
+};
+
+type OnboardingMode = "first-login" | "group-only";
+type JoinMethod = "invite" | "search";
+
+type OnboardingFlowProps = {
+  initialUser: AppUser | null;
+  mode?: OnboardingMode;
+  initialRole?: GroupRole;
+  onComplete: (user: AppUser) => void;
+  onCancel?: () => void;
+};
+
+type GroupSelection = {
+  membership: GroupMembership;
+  selectedGroup: CircleGroup;
+  newGroup: CircleGroup | null;
+};
+
+const USER_STORAGE_KEY = "circle-square-user";
+const GROUP_STORAGE_KEY = "circle-square-groups";
+const LOGIN_STORAGE_KEY = "circle-square-logged-in";
+
+function createId(prefix: string) {
+  if (
+    typeof crypto !== "undefined" &&
+    "randomUUID" in crypto
+  ) {
+    return `${prefix}-${crypto.randomUUID()}`;
+  }
+
+  return `${prefix}-${Date.now()}-${Math.random()
+    .toString(36)
+    .slice(2, 9)}`;
+}
+
+function createInviteCode() {
+  return Math.random()
+    .toString(36)
+    .slice(2, 8)
+    .toUpperCase();
+}
+
+function readLocalStorage<T>(
+  key: string,
+  fallback: T,
+): T {
+  const storedValue = localStorage.getItem(key);
+
+  if (!storedValue) {
+    return fallback;
+  }
+
+  try {
+    return JSON.parse(storedValue) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+export function loadStoredUser(): AppUser | null {
+  if (typeof window === "undefined") {
+    return null;
+  }
+
+  return readLocalStorage<AppUser | null>(
+    USER_STORAGE_KEY,
+    null,
+  );
+}
+
+export function loadStoredGroups(): CircleGroup[] {
+  if (typeof window === "undefined") {
+    return [];
+  }
+
+  return readLocalStorage<CircleGroup[]>(
+    GROUP_STORAGE_KEY,
+    [],
+  );
+}
+
+export function isStoredLoggedIn() {
+  if (typeof window === "undefined") {
+    return false;
+  }
+
+  return (
+    localStorage.getItem(LOGIN_STORAGE_KEY) === "true"
+  );
+}
+
+export function saveStoredUser(user: AppUser) {
+  localStorage.setItem(
+    USER_STORAGE_KEY,
+    JSON.stringify(user),
+  );
+}
+
+export function saveStoredGroups(
+  groups: CircleGroup[],
+) {
+  localStorage.setItem(
+    GROUP_STORAGE_KEY,
+    JSON.stringify(groups),
+  );
+}
+
+export function setStoredLoginState(
+  isLoggedIn: boolean,
+) {
+  localStorage.setItem(
+    LOGIN_STORAGE_KEY,
+    String(isLoggedIn),
+  );
+}
+
+function OnboardingFlow({
+  initialUser,
+  mode = "first-login",
+  initialRole,
+  onComplete,
+  onCancel,
+}: OnboardingFlowProps) {
+  const isGroupOnly = mode === "group-only";
+
+  const emptyUser: AppUser = {
+    name: "",
+    email: "",
+    gender: "" as Gender,
+    birthday: "",
+    university: "",
+    facultyDepartment: "",
+    grade: "",
+    introduction: "",
+    groups: [],
+    activeGroupId: "",
+  };
+
+  const baseUser = initialUser ?? emptyUser;
+
+  const [showWelcome, setShowWelcome] = useState(
+    !isGroupOnly,
+  );
+
+  const [step, setStep] = useState<1 | 2 | 3>(
+    isGroupOnly ? 2 : 1,
+  );
+
+  const [name, setName] = useState(baseUser.name);
+  const [email, setEmail] = useState(baseUser.email);
+
+  const [role, setRole] = useState<
+    GroupRole | ""
+  >(initialRole ?? "");
+
+  const [groupName, setGroupName] = useState("");
+  const [groupDescription, setGroupDescription] =
+    useState("");
+
+  const [joinMethod, setJoinMethod] =
+    useState<JoinMethod>("invite");
+
+  const [inviteCode, setInviteCode] = useState("");
+  const [searchWord, setSearchWord] = useState("");
+  const [selectedGroupId, setSelectedGroupId] =
+    useState("");
+
+  const [gender, setGender] = useState<
+    Gender | ""
+  >(
+    baseUser.gender ?? "",
+  );
+
+  const [birthday, setBirthday] = useState(
+    baseUser.birthday ?? "",
+  );
+
+  const [university, setUniversity] = useState(
+    baseUser.university ?? "",
+  );
+
+  const [
+    facultyDepartment,
+    setFacultyDepartment,
+  ] = useState(
+    baseUser.facultyDepartment ?? "",
+  );
+
+  const [grade, setGrade] = useState(
+    baseUser.grade ?? "",
+  );
+
+  const [introduction, setIntroduction] =
+    useState(baseUser.introduction ?? "");
+
+  const [groups] = useState<CircleGroup[]>(() =>
+    loadStoredGroups(),
+  );
+
+  const [errors, setErrors] = useState<
+    Record<string, string>
+  >({});
+
+  const [searchMessage, setSearchMessage] =
+    useState("");
+
+  const [pendingUser, setPendingUser] =
+    useState<AppUser | null>(null);
+
+  const [pendingNewGroup, setPendingNewGroup] =
+    useState<CircleGroup | null>(null);
+
+  const searchResults = useMemo(() => {
+    const keyword = searchWord
+      .trim()
+      .toLowerCase();
+
+    if (!keyword) {
+      return [];
+    }
+
+    return groups.filter((group) =>
+      group.name.toLowerCase().includes(keyword),
+    );
+  }, [groups, searchWord]);
+
+  const clearError = (errorName: string) => {
+    setErrors((currentErrors) => {
+      const nextErrors = { ...currentErrors };
+      delete nextErrors[errorName];
+      return nextErrors;
+    });
+  };
+
+  const validateAccountInformation = () => {
+    const nextErrors: Record<string, string> = {};
+
+    if (!name.trim()) {
+      nextErrors.name = "名前を入力してください。";
+    }
+
+    if (!email.trim()) {
+      nextErrors.email =
+        "メールアドレスを入力してください。";
+    } else if (
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+    ) {
+      nextErrors.email =
+        "正しいメールアドレスを入力してください。";
+    }
+
+    setErrors(nextErrors);
+
+    if (Object.keys(nextErrors).length > 0) {
+      return;
+    }
+
+    setStep(2);
+    window.scrollTo({
+      top: 0,
+      behavior: "smooth",
+    });
+  };
+
+  const searchGroups = () => {
+    setSelectedGroupId("");
+
+    if (!searchWord.trim()) {
+      setSearchMessage(
+        "検索するグループ名を入力してください。",
+      );
+      return;
+    }
+
+    if (searchResults.length === 0) {
+      setSearchMessage(
+        "そのグループは見つかりませんでした。",
+      );
+      return;
+    }
+
+    setSearchMessage(
+      `${searchResults.length}件のグループが見つかりました。`,
+    );
+  };
+
+  const getGroupSelection =
+    (): GroupSelection | null => {
+      const nextErrors: Record<string, string> = {};
+
+      if (!role) {
+        nextErrors.role =
+          "管理者かメンバーかを選択してください。";
+
+        setErrors(nextErrors);
+        return null;
+      }
+
+      if (role === "admin") {
+        const trimmedGroupName = groupName.trim();
+
+        if (!trimmedGroupName) {
+          nextErrors.groupName =
+            "グループ名を入力してください。";
+        }
+
+        const sameNameGroupExists = groups.some(
+          (group) =>
+            group.name.trim().toLowerCase() ===
+            trimmedGroupName.toLowerCase(),
+        );
+
+        if (sameNameGroupExists) {
+          nextErrors.groupName =
+            "同じ名前のグループがすでにあります。";
+        }
+
+        setErrors(nextErrors);
+
+        if (Object.keys(nextErrors).length > 0) {
+          return null;
+        }
+
+        const newGroup: CircleGroup = {
+          id: createId("group"),
+          name: trimmedGroupName,
+          description: groupDescription.trim(),
+          inviteCode: createInviteCode(),
+          createdAt: new Date().toISOString(),
+        };
+
+        return {
+          membership: {
+            groupId: newGroup.id,
+            role: "admin",
+          },
+          selectedGroup: newGroup,
+          newGroup,
+        };
+      }
+
+      let selectedGroup: CircleGroup | undefined;
+
+      if (joinMethod === "invite") {
+        const normalizedInviteCode = inviteCode
+          .trim()
+          .toUpperCase();
+
+        if (!normalizedInviteCode) {
+          nextErrors.inviteCode =
+            "招待コードを入力してください。";
+        } else {
+          selectedGroup = groups.find(
+            (group) =>
+              group.inviteCode.toUpperCase() ===
+              normalizedInviteCode,
+          );
+
+          if (!selectedGroup) {
+            nextErrors.inviteCode =
+              "招待コードに一致するグループがありません。";
+          }
+        }
+      }
+
+      if (joinMethod === "search") {
+        if (!selectedGroupId) {
+          nextErrors.selectedGroup =
+            "参加するグループを選択してください。";
+        } else {
+          selectedGroup = groups.find(
+            (group) =>
+              group.id === selectedGroupId,
+          );
+
+          if (!selectedGroup) {
+            nextErrors.selectedGroup =
+              "選択したグループが見つかりませんでした。";
+          }
+        }
+      }
+
+      setErrors(nextErrors);
+
+      if (!selectedGroup) {
+        return null;
+      }
+
+      return {
+        membership: {
+          groupId: selectedGroup.id,
+          role: "member",
+        },
+        selectedGroup,
+        newGroup: null,
+      };
+    };
+
+  const saveGroupSelection = (
+    selection: GroupSelection,
+  ) => {
+    const isAlreadyMember = baseUser.groups.some(
+      (membership) =>
+        membership.groupId ===
+        selection.membership.groupId,
+    );
+
+    const nextUser: AppUser = {
+      ...baseUser,
+      name: name.trim(),
+      email: email.trim(),
+      groups: isAlreadyMember
+        ? baseUser.groups
+        : [
+          ...baseUser.groups,
+          selection.membership,
+        ],
+      activeGroupId:
+        selection.selectedGroup.id,
+    };
+
+    if (isGroupOnly) {
+      const nextGroups = selection.newGroup
+        ? [...groups, selection.newGroup]
+        : groups;
+
+      saveStoredGroups(nextGroups);
+      saveStoredUser(nextUser);
+      setStoredLoginState(true);
+      onComplete(nextUser);
+      return;
+    }
+
+    setPendingUser(nextUser);
+    setPendingNewGroup(selection.newGroup);
+    setStep(3);
+
+    window.scrollTo({
+      top: 0,
+      behavior: "smooth",
+    });
+  };
+
+  const goToNextStepFromGroup = () => {
+    const selection = getGroupSelection();
+
+    if (!selection) {
+      return;
+    }
+
+    saveGroupSelection(selection);
+  };
+
+  const finishRegistration = () => {
+    const nextErrors: Record<string, string> = {};
+
+    if (!gender) {
+      nextErrors.gender =
+        "性別を選択してください。";
+    }
+
+    if (!birthday) {
+      nextErrors.birthday =
+        "誕生日を入力してください。";
+    } else {
+      const birthdayDate = new Date(
+        `${birthday}T00:00:00`,
+      );
+
+      if (birthdayDate > new Date()) {
+        nextErrors.birthday =
+          "正しい誕生日を入力してください。";
+      }
+    }
+
+    if (!university.trim()) {
+      nextErrors.university =
+        "大学名を入力してください。";
+    }
+
+    if (!facultyDepartment.trim()) {
+      nextErrors.facultyDepartment =
+        "学部・学科を入力してください。";
+    }
+
+    if (!grade) {
+      nextErrors.grade =
+        "学年を選択してください。";
+    }
+
+    setErrors(nextErrors);
+
+    if (Object.keys(nextErrors).length > 0) {
+      return;
+    }
+
+    const userBeforeProfile =
+      pendingUser ?? baseUser;
+
+    const completedUser: AppUser = {
+      ...userBeforeProfile,
+      name: name.trim(),
+      email: email.trim(),
+      gender: gender as Gender,
+      birthday,
+      university: university.trim(),
+      facultyDepartment:
+        facultyDepartment.trim(),
+      grade,
+      introduction: introduction.trim(),
+    };
+
+    const nextGroups = pendingNewGroup
+      ? [...groups, pendingNewGroup]
+      : groups;
+
+    saveStoredGroups(nextGroups);
+    saveStoredUser(completedUser);
+    setStoredLoginState(true);
+
+    onComplete(completedUser);
+  };
+
+  const goBack = () => {
+    setErrors({});
+    setSearchMessage("");
+
+    if (step === 3) {
+      setPendingUser(null);
+      setPendingNewGroup(null);
+      setStep(2);
+      return;
+    }
+
+    if (step === 2 && !isGroupOnly) {
+      setStep(1);
+      return;
+    }
+
+    onCancel?.();
+  };
+
+  if (showWelcome) {
+    return (
+      <div className="onboarding-shell">
+        <main className="welcome-page">
+          <div className="welcome-logo">CS</div>
+
+          <p className="welcome-label">
+            CIRCLE SQUARE
+          </p>
+
+          <h1>
+            サークル活動を、
+            <br />
+            もっと分かりやすく。
+          </h1>
+
+          <p className="welcome-description">
+            予定の確認、出欠回答、メンバー管理を
+            ひとつのアプリにまとめます。
+          </p>
+
+          <div className="welcome-feature-list">
+            <div className="welcome-feature">
+              <span className="welcome-feature-icon">
+                🗓️
+              </span>
+
+              <div>
+                <strong>予定をすぐ確認</strong>
+                <small>
+                  活動日や出欠の回答期限を確認できます
+                </small>
+              </div>
+            </div>
+
+            <div className="welcome-feature">
+              <span className="welcome-feature-icon">
+                ✅
+              </span>
+
+              <div>
+                <strong>
+                  出欠をかんたん回答
+                </strong>
+                <small>
+                  出席・欠席・未定をスマホから登録
+                </small>
+              </div>
+            </div>
+
+            <div className="welcome-feature">
+              <span className="welcome-feature-icon">
+                👥
+              </span>
+
+              <div>
+                <strong>
+                  メンバーを一覧管理
+                </strong>
+                <small>
+                  学年や自己紹介をメンバー間で共有
+                </small>
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className="onboarding-primary-button"
+            onClick={() => setShowWelcome(false)}
+          >
+            ログインして始める
+          </button>
+        </main>
+      </div>
+    );
+  }
+
+  return (
+    <div className="onboarding-shell">
+      <header className="onboarding-header">
+        <button
+          type="button"
+          className="onboarding-back-button"
+          onClick={goBack}
+          aria-label="前の画面へ戻る"
+        >
+          ‹
+        </button>
+
+        <div>
+          <p>サークルスクエア</p>
+
+          <h1>
+            {step === 1 &&
+              "アカウント情報"}
+
+            {step === 2 &&
+              "グループ設定"}
+
+            {step === 3 &&
+              "プロフィール設定"}
+          </h1>
+        </div>
+      </header>
+
+      <main className="onboarding-main">
+        {!isGroupOnly && (
+          <div className="step-indicator">
+            {[1, 2, 3].map((stepNumber) => (
+              <div
+                key={stepNumber}
+                className={
+                  stepNumber <= step
+                    ? "step-item active"
+                    : "step-item"
+                }
+              >
+                <span>{stepNumber}</span>
+
+                <small>
+                  {stepNumber === 1 &&
+                    "基本情報"}
+
+                  {stepNumber === 2 &&
+                    "グループ"}
+
+                  {stepNumber === 3 &&
+                    "プロフィール"}
+                </small>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {isGroupOnly && (
+          <p className="group-only-label">
+            グループの追加・参加
+          </p>
+        )}
+
+        {step === 1 && (
+          <section className="onboarding-card">
+            <div className="onboarding-card-heading">
+              <p>STEP 1</p>
+              <h2>
+                あなたの情報を教えてください
+              </h2>
+              <span>
+                名前はメンバー一覧や出欠画面に表示されます。
+              </span>
+            </div>
+
+            <label className="onboarding-field">
+              <span>名前</span>
+
+              <input
+                type="text"
+                value={name}
+                placeholder="例：山田 太郎"
+                className={
+                  errors.name ? "has-error" : ""
+                }
+                onChange={(event) => {
+                  setName(event.target.value);
+                  clearError("name");
+                }}
+              />
+
+              {errors.name && (
+                <small className="field-error">
+                  {errors.name}
+                </small>
+              )}
+            </label>
+
+            <label className="onboarding-field">
+              <span>メールアドレス</span>
+
+              <input
+                type="email"
+                value={email}
+                placeholder="example@email.com"
+                className={
+                  errors.email ? "has-error" : ""
+                }
+                onChange={(event) => {
+                  setEmail(event.target.value);
+                  clearError("email");
+                }}
+              />
+
+              {errors.email && (
+                <small className="field-error">
+                  {errors.email}
+                </small>
+              )}
+            </label>
+
+            <button
+              type="button"
+              className="onboarding-primary-button"
+              onClick={
+                validateAccountInformation
+              }
+            >
+              次へ
+            </button>
+          </section>
+        )}
+
+        {step === 2 && (
+          <section className="onboarding-card">
+            <div className="onboarding-card-heading">
+              <p>
+                {isGroupOnly
+                  ? "GROUP"
+                  : "STEP 2"}
+              </p>
+
+              <h2>
+                グループとの関わり方を選択
+              </h2>
+
+              <span>
+                管理者は新しいグループを作成できます。
+              </span>
+            </div>
+
+            <div className="role-selector">
+              <button
+                type="button"
+                className={
+                  role === "admin"
+                    ? "role-card selected"
+                    : "role-card"
+                }
+                onClick={() => {
+                  setRole("admin");
+                  setErrors({});
+                }}
+              >
+                <span className="role-icon">
+                  👑
+                </span>
+
+                <strong>
+                  管理者になる
+                </strong>
+
+                <small>
+                  グループを作り、予定やメンバーを管理
+                </small>
+              </button>
+
+              <button
+                type="button"
+                className={
+                  role === "member"
+                    ? "role-card selected"
+                    : "role-card"
+                }
+                onClick={() => {
+                  setRole("member");
+                  setErrors({});
+                }}
+              >
+                <span className="role-icon">
+                  🙋
+                </span>
+
+                <strong>
+                  メンバーとして参加
+                </strong>
+
+                <small>
+                  既存のグループを探して参加
+                </small>
+              </button>
+            </div>
+
+            {errors.role && (
+              <p className="section-error">
+                {errors.role}
+              </p>
+            )}
+
+            {role === "admin" && (
+              <div className="role-detail-panel">
+                <label className="onboarding-field">
+                  <span>グループ名</span>
+
+                  <input
+                    type="text"
+                    value={groupName}
+                    placeholder="例：神戸大学テニスサークル"
+                    className={
+                      errors.groupName
+                        ? "has-error"
+                        : ""
+                    }
+                    onChange={(event) => {
+                      setGroupName(
+                        event.target.value,
+                      );
+
+                      clearError("groupName");
+                    }}
+                  />
+
+                  {errors.groupName && (
+                    <small className="field-error">
+                      {errors.groupName}
+                    </small>
+                  )}
+                </label>
+
+                <label className="onboarding-field">
+                  <span>
+                    グループの説明（任意）
+                  </span>
+
+                  <textarea
+                    value={groupDescription}
+                    maxLength={120}
+                    placeholder="活動内容や参加対象など"
+                    onChange={(event) =>
+                      setGroupDescription(
+                        event.target.value,
+                      )
+                    }
+                  />
+
+                  <small className="field-count">
+                    {groupDescription.length}/120
+                  </small>
+                </label>
+
+                <p className="onboarding-note">
+                  作成後にメンバー招待用のコードが自動で発行されます。
+                </p>
+              </div>
+            )}
+
+            {role === "member" && (
+              <div className="role-detail-panel">
+                <div className="join-method-tabs">
+                  <button
+                    type="button"
+                    className={
+                      joinMethod === "invite"
+                        ? "active"
+                        : ""
+                    }
+                    onClick={() => {
+                      setJoinMethod("invite");
+                      setErrors({});
+                      setSearchMessage("");
+                    }}
+                  >
+                    招待コード
+                  </button>
+
+                  <button
+                    type="button"
+                    className={
+                      joinMethod === "search"
+                        ? "active"
+                        : ""
+                    }
+                    onClick={() => {
+                      setJoinMethod("search");
+                      setErrors({});
+                    }}
+                  >
+                    グループ名で検索
+                  </button>
+                </div>
+
+                {joinMethod === "invite" && (
+                  <label className="onboarding-field">
+                    <span>招待コード</span>
+
+                    <input
+                      type="text"
+                      value={inviteCode}
+                      placeholder="6文字の招待コード"
+                      className={
+                        errors.inviteCode
+                          ? "has-error"
+                          : ""
+                      }
+                      onChange={(event) => {
+                        setInviteCode(
+                          event.target.value
+                            .toUpperCase(),
+                        );
+
+                        clearError("inviteCode");
+                      }}
+                    />
+
+                    {errors.inviteCode && (
+                      <small className="field-error">
+                        {errors.inviteCode}
+                      </small>
+                    )}
+                  </label>
+                )}
+
+                {joinMethod === "search" && (
+                  <>
+                    <div className="group-search-row">
+                      <input
+                        type="search"
+                        value={searchWord}
+                        placeholder="グループ名を入力"
+                        onChange={(event) => {
+                          setSearchWord(
+                            event.target.value,
+                          );
+
+                          setSearchMessage("");
+                          setSelectedGroupId("");
+                          clearError(
+                            "selectedGroup",
+                          );
+                        }}
+                      />
+
+                      <button
+                        type="button"
+                        onClick={searchGroups}
+                      >
+                        検索
+                      </button>
+                    </div>
+
+                    {searchMessage && (
+                      <p
+                        className={
+                          searchResults.length > 0
+                            ? "search-message"
+                            : "search-message error"
+                        }
+                      >
+                        {searchMessage}
+                      </p>
+                    )}
+
+                    {searchMessage &&
+                      searchResults.length > 0 && (
+                        <div className="group-result-list">
+                          {searchResults.map(
+                            (group) => (
+                              <button
+                                type="button"
+                                key={group.id}
+                                className={
+                                  selectedGroupId ===
+                                    group.id
+                                    ? "group-result selected"
+                                    : "group-result"
+                                }
+                                onClick={() => {
+                                  setSelectedGroupId(
+                                    group.id,
+                                  );
+
+                                  clearError(
+                                    "selectedGroup",
+                                  );
+                                }}
+                              >
+                                <span className="group-result-icon">
+                                  {group.name.charAt(0)}
+                                </span>
+
+                                <span className="group-result-text">
+                                  <strong>
+                                    {group.name}
+                                  </strong>
+
+                                  <small>
+                                    {group.description ||
+                                      "グループの説明はありません"}
+                                  </small>
+                                </span>
+
+                                <span className="group-result-check">
+                                  {selectedGroupId ===
+                                    group.id
+                                    ? "✓"
+                                    : "›"}
+                                </span>
+                              </button>
+                            ),
+                          )}
+                        </div>
+                      )}
+
+                    {errors.selectedGroup && (
+                      <small className="field-error">
+                        {errors.selectedGroup}
+                      </small>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+
+            <button
+              type="button"
+              className="onboarding-primary-button"
+              onClick={goToNextStepFromGroup}
+            >
+              {isGroupOnly
+                ? "このグループを設定する"
+                : "次へ"}
+            </button>
+          </section>
+        )}
+
+        {step === 3 && (
+          <section className="onboarding-card">
+            <div className="onboarding-card-heading">
+              <p>STEP 3</p>
+
+              <h2>プロフィールを設定</h2>
+
+              <span>
+                すべての必須項目を入力してください。
+              </span>
+            </div>
+
+            <label className="onboarding-field">
+              <span>性別</span>
+
+              <select
+                value={gender}
+                className={
+                  errors.gender
+                    ? "has-error"
+                    : ""
+                }
+                onChange={(event) => {
+                  setGender(
+                    event.target.value as
+                    | Gender
+                    | "",
+                  );
+                  clearError("gender");
+                }}
+              >
+                <option value="">
+                  選択してください
+                </option>
+                <option value="male">男性</option>
+                <option value="female">女性</option>
+              </select>
+
+              {errors.gender && (
+                <small className="field-error">
+                  {errors.gender}
+                </small>
+              )}
+            </label>
+
+            <label className="onboarding-field">
+              <span>誕生日</span>
+
+              <input
+                type="date"
+                value={birthday}
+                className={
+                  errors.birthday
+                    ? "has-error"
+                    : ""
+                }
+                onChange={(event) => {
+                  setBirthday(event.target.value);
+                  clearError("birthday");
+                }}
+              />
+
+              {errors.birthday && (
+                <small className="field-error">
+                  {errors.birthday}
+                </small>
+              )}
+            </label>
+
+            <label className="onboarding-field">
+              <span>大学</span>
+
+              <input
+                type="text"
+                value={university}
+                placeholder="例：神戸大学"
+                className={
+                  errors.university
+                    ? "has-error"
+                    : ""
+                }
+                onChange={(event) => {
+                  setUniversity(event.target.value);
+                  clearError("university");
+                }}
+              />
+
+              {errors.university && (
+                <small className="field-error">
+                  {errors.university}
+                </small>
+              )}
+            </label>
+
+            <label className="onboarding-field">
+              <span>学部・学科</span>
+
+              <input
+                type="text"
+                value={facultyDepartment}
+                placeholder="例：工学部 応用化学科"
+                className={
+                  errors.facultyDepartment
+                    ? "has-error"
+                    : ""
+                }
+                onChange={(event) => {
+                  setFacultyDepartment(
+                    event.target.value,
+                  );
+                  clearError(
+                    "facultyDepartment",
+                  );
+                }}
+              />
+
+              {errors.facultyDepartment && (
+                <small className="field-error">
+                  {errors.facultyDepartment}
+                </small>
+              )}
+            </label>
+
+            <label className="onboarding-field">
+              <span>学年</span>
+
+              <select
+                value={grade}
+                className={
+                  errors.grade
+                    ? "has-error"
+                    : ""
+                }
+                onChange={(event) => {
+                  setGrade(event.target.value);
+                  clearError("grade");
+                }}
+              >
+                <option value="">
+                  選択してください
+                </option>
+                <option value="1年生">1年生</option>
+                <option value="2年生">2年生</option>
+                <option value="3年生">3年生</option>
+                <option value="4年生">4年生</option>
+                <option value="大学院生">
+                  大学院生
+                </option>
+                <option value="社会人">
+                  社会人
+                </option>
+                <option value="その他">
+                  その他
+                </option>
+              </select>
+
+              {errors.grade && (
+                <small className="field-error">
+                  {errors.grade}
+                </small>
+              )}
+            </label>
+
+            <label className="onboarding-field">
+              <span>自己紹介（任意）</span>
+
+              <textarea
+                value={introduction}
+                maxLength={150}
+                placeholder="趣味や担当などを自由に入力"
+                onChange={(event) =>
+                  setIntroduction(
+                    event.target.value,
+                  )
+                }
+              />
+
+              <small className="field-count">
+                {introduction.length}/150
+              </small>
+            </label>
+
+            <button
+              type="button"
+              className="onboarding-primary-button"
+              onClick={finishRegistration}
+            >
+              設定を保存して始める
+            </button>
+          </section>
+        )}
+
+      </main>
+    </div>
+  );
+}
+
+export default OnboardingFlow;

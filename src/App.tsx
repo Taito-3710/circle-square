@@ -1,0 +1,2057 @@
+import {
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+import OnboardingFlow, {
+  type AppUser,
+  type Gender,
+  type GroupRole,
+  isStoredLoggedIn,
+  loadStoredGroups,
+  loadStoredUser,
+  saveStoredUser,
+  setStoredLoginState,
+} from "./OnboardingFlow";
+import ScheduleForm, {
+  type NewScheduleData,
+} from "./ScheduleForm";
+import "./App.css";
+
+type MenuName =
+  | "予定"
+  | "カレンダー"
+  | "メンバー"
+  | "マイページ";
+
+type AttendanceStatus =
+  | "出席"
+  | "欠席"
+  | "未定"
+  | "未回答";
+
+type Schedule = {
+  id: number;
+  title: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  location: string;
+  description: string;
+  responseStart: string;
+  responseDeadline: string;
+};
+
+type MemberRole = "admin" | "member";
+
+type Member = {
+  id: number;
+  name: string;
+  gender: Gender;
+  birthday: string;
+  university: string;
+  facultyDepartment: string;
+  grade: string;
+  introduction: string;
+  role: MemberRole;
+};
+
+type AttendanceRecord = {
+  memberId: number;
+  name: string;
+  status: AttendanceStatus;
+  comment: string;
+};
+
+const initialSchedules: Schedule[] = [];
+
+const members: Member[] = [];
+
+function createDefaultAttendanceRecords(
+  memberList: Member[] = members,
+): AttendanceRecord[] {
+  return memberList.map((member) => ({
+    memberId: member.id,
+    name: member.name,
+    status: "未回答",
+    comment: "",
+  }));
+}
+
+const initialAttendanceRecords: Record<
+  number,
+  AttendanceRecord[]
+> = {};
+
+function createDateString(
+  year: number,
+  month: number,
+  day: number,
+) {
+  const formattedMonth = String(month + 1).padStart(2, "0");
+  const formattedDay = String(day).padStart(2, "0");
+
+  return `${year}-${formattedMonth}-${formattedDay}`;
+}
+
+function formatScheduleDate(dateString: string) {
+  const date = new Date(`${dateString}T00:00:00`);
+
+  return new Intl.DateTimeFormat("ja-JP", {
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+    weekday: "short",
+  }).format(date);
+}
+
+function formatDateTime(dateTimeString: string) {
+  const date = new Date(dateTimeString);
+
+  return new Intl.DateTimeFormat("ja-JP", {
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
+}
+
+function getScheduleEndTime(
+  schedule: Schedule,
+) {
+  return new Date(
+    `${schedule.date}T${schedule.endTime}`,
+  ).getTime();
+}
+
+function isAttendancePeriodOpen(
+  schedule: Schedule,
+  currentTime: number,
+) {
+  const responseStartTime = new Date(
+    schedule.responseStart,
+  ).getTime();
+
+  const responseDeadlineTime = new Date(
+    schedule.responseDeadline,
+  ).getTime();
+
+  return (
+    currentTime >= responseStartTime &&
+    currentTime < responseDeadlineTime
+  );
+}
+
+function calculateAge(birthday: string) {
+  if (!birthday) {
+    return null;
+  }
+
+  const birthDate = new Date(
+    `${birthday}T00:00:00`,
+  );
+  const today = new Date();
+
+  let age =
+    today.getFullYear() -
+    birthDate.getFullYear();
+
+  const birthdayHasNotPassed =
+    today.getMonth() <
+    birthDate.getMonth() ||
+    (today.getMonth() ===
+      birthDate.getMonth() &&
+      today.getDate() <
+      birthDate.getDate());
+
+  if (birthdayHasNotPassed) {
+    age -= 1;
+  }
+
+  return age;
+}
+
+function App() {
+  const [loggedInUser, setLoggedInUser] =
+    useState<AppUser | null>(() =>
+      loadStoredUser(),
+    );
+
+  const [isAuthenticated, setIsAuthenticated] =
+    useState(() => isStoredLoggedIn());
+
+  const [isOnboardingOpen, setIsOnboardingOpen] =
+    useState(() => !isStoredLoggedIn());
+
+  const [onboardingMode, setOnboardingMode] =
+    useState<"first-login" | "group-only">(
+      "first-login",
+    );
+
+  const [onboardingRole, setOnboardingRole] =
+    useState<GroupRole | undefined>(
+      undefined,
+    );
+
+  const [
+    isLogoutConfirmOpen,
+    setIsLogoutConfirmOpen,
+  ] = useState(false);
+
+  const [
+    isDeleteConfirmOpen,
+    setIsDeleteConfirmOpen,
+  ] = useState(false);
+
+  const [profileDraft, setProfileDraft] =
+    useState({
+      name: loggedInUser?.name ?? "",
+      gender:
+        loggedInUser?.gender ??
+        ("" as Gender | ""),
+      birthday:
+        loggedInUser?.birthday ?? "",
+      university:
+        loggedInUser?.university ?? "",
+      facultyDepartment:
+        loggedInUser?.facultyDepartment ?? "",
+      grade:
+        loggedInUser?.grade ?? "",
+      introduction:
+        loggedInUser?.introduction ?? "",
+    });
+
+  const storedGroups = loadStoredGroups();
+
+  const activeGroup = storedGroups.find(
+    (group) =>
+      group.id ===
+      loggedInUser?.activeGroupId,
+  );
+
+  const activeMembership =
+    loggedInUser?.groups.find(
+      (membership) =>
+        membership.groupId ===
+        loggedInUser.activeGroupId,
+    );
+
+  const currentMember: Member = {
+    id: 1,
+    name: loggedInUser?.name ?? "",
+    gender:
+      loggedInUser?.gender ?? "male",
+    birthday:
+      loggedInUser?.birthday ?? "",
+    university:
+      loggedInUser?.university ?? "",
+    facultyDepartment:
+      loggedInUser?.facultyDepartment ?? "",
+    grade:
+      loggedInUser?.grade ?? "未設定",
+    introduction:
+      loggedInUser?.introduction ?? "",
+    role:
+      activeMembership?.role ?? "member",
+  };
+
+  const isAdmin =
+    currentMember.role === "admin";
+
+  const displayMembers = useMemo(
+    () => [
+      currentMember,
+      ...members.filter(
+        (member) =>
+          member.id !== currentMember.id,
+      ),
+    ],
+    [
+      currentMember.name,
+      currentMember.gender,
+      currentMember.birthday,
+      currentMember.university,
+      currentMember.facultyDepartment,
+      currentMember.grade,
+      currentMember.introduction,
+      currentMember.role,
+    ],
+  );
+
+  const [schedules, setSchedules] =
+    useState<Schedule[]>(initialSchedules);
+
+  const [isScheduleFormOpen, setIsScheduleFormOpen] =
+    useState(false);
+
+  const [selectedMenu, setSelectedMenu] =
+    useState<MenuName>("予定");
+
+  const [calendarMonth, setCalendarMonth] = useState(
+    () => {
+      const today = new Date();
+
+      return new Date(
+        today.getFullYear(),
+        today.getMonth(),
+        1,
+      );
+    },
+  );
+
+  const [selectedDate, setSelectedDate] =
+    useState(() => {
+      const today = new Date();
+
+      return createDateString(
+        today.getFullYear(),
+        today.getMonth(),
+        today.getDate(),
+      );
+    });
+
+  const [selectedSchedule, setSelectedSchedule] =
+    useState<Schedule | null>(null);
+
+  const [editingSchedule, setEditingSchedule] =
+    useState<Schedule | null>(null);
+
+  const [attendanceRecords, setAttendanceRecords] =
+    useState<Record<number, AttendanceRecord[]>>(
+      initialAttendanceRecords,
+    );
+
+  useEffect(() => {
+    if (!loggedInUser) {
+      return;
+    }
+
+    setProfileDraft({
+      name: loggedInUser.name,
+      gender:
+        loggedInUser.gender ?? "",
+      birthday:
+        loggedInUser.birthday ?? "",
+      university:
+        loggedInUser.university ?? "",
+      facultyDepartment:
+        loggedInUser.facultyDepartment ?? "",
+      grade:
+        loggedInUser.grade ?? "",
+      introduction:
+        loggedInUser.introduction ?? "",
+    });
+
+    setAttendanceRecords(
+      (currentRecords) => {
+        const updatedEntries = Object.entries(
+          currentRecords,
+        ).map(([scheduleId, records]) => {
+          const updatedRecords = records.map(
+            (record) =>
+              record.memberId ===
+                currentMember.id
+                ? {
+                  ...record,
+                  name: loggedInUser.name,
+                }
+                : record,
+          );
+
+          return [
+            Number(scheduleId),
+            updatedRecords,
+          ] as const;
+        });
+
+        return Object.fromEntries(
+          updatedEntries,
+        ) as Record<
+          number,
+          AttendanceRecord[]
+        >;
+      },
+    );
+  }, [loggedInUser]);
+
+  const [selectedAttendance, setSelectedAttendance] =
+    useState<AttendanceStatus>("未回答");
+
+  const [selectedComment, setSelectedComment] =
+    useState("");
+
+  const [successMessage, setSuccessMessage] =
+    useState("");
+
+  const [currentTime, setCurrentTime] =
+    useState(() => Date.now());
+
+  useEffect(() => {
+    const timerId = window.setInterval(
+      () => {
+        setCurrentTime(Date.now());
+      },
+      1000,
+    );
+
+    return () => {
+      window.clearInterval(timerId);
+    };
+  }, []);
+
+  const completeOnboarding = (
+    user: AppUser,
+  ) => {
+    saveStoredUser(user);
+    setStoredLoginState(true);
+
+    setLoggedInUser(user);
+    setIsAuthenticated(true);
+    setIsOnboardingOpen(false);
+    setOnboardingMode("first-login");
+    setOnboardingRole(undefined);
+
+    setSelectedMenu("予定");
+
+    window.scrollTo({
+      top: 0,
+    });
+  };
+
+  const openGroupOnboarding = (
+    role: GroupRole,
+  ) => {
+    setOnboardingMode("group-only");
+    setOnboardingRole(role);
+    setIsOnboardingOpen(true);
+
+    window.scrollTo({
+      top: 0,
+      behavior: "smooth",
+    });
+  };
+
+  const logout = () => {
+    setIsLogoutConfirmOpen(false);
+    setStoredLoginState(false);
+    setIsAuthenticated(false);
+    setOnboardingMode("first-login");
+    setOnboardingRole(undefined);
+    setIsOnboardingOpen(true);
+
+    window.scrollTo({
+      top: 0,
+    });
+  };
+
+  const saveProfile = () => {
+    if (!loggedInUser) {
+      return;
+    }
+
+    if (!profileDraft.name.trim()) {
+      alert("名前を入力してください。");
+      return;
+    }
+
+    if (!profileDraft.gender) {
+      alert("性別を選択してください。");
+      return;
+    }
+
+    if (!profileDraft.birthday) {
+      alert("誕生日を入力してください。");
+      return;
+    }
+
+    const birthdayDate = new Date(
+      `${profileDraft.birthday}T00:00:00`,
+    );
+
+    if (birthdayDate > new Date()) {
+      alert("正しい誕生日を入力してください。");
+      return;
+    }
+
+    if (!profileDraft.university.trim()) {
+      alert("大学名を入力してください。");
+      return;
+    }
+
+    if (
+      !profileDraft.facultyDepartment.trim()
+    ) {
+      alert("学部・学科を入力してください。");
+      return;
+    }
+
+    if (!profileDraft.grade) {
+      alert("学年を選択してください。");
+      return;
+    }
+
+    const updatedUser: AppUser = {
+      ...loggedInUser,
+      name: profileDraft.name.trim(),
+      gender:
+        profileDraft.gender as Gender,
+      birthday: profileDraft.birthday,
+      university:
+        profileDraft.university.trim(),
+      facultyDepartment:
+        profileDraft.facultyDepartment.trim(),
+      grade: profileDraft.grade,
+      introduction:
+        profileDraft.introduction.trim(),
+    };
+
+    saveStoredUser(updatedUser);
+    setLoggedInUser(updatedUser);
+
+    setSuccessMessage(
+      "プロフィールを保存しました",
+    );
+  };
+
+  const calendarDays = useMemo(() => {
+    const year = calendarMonth.getFullYear();
+    const month = calendarMonth.getMonth();
+
+    const firstWeekday = new Date(year, month, 1).getDay();
+    const lastDay = new Date(
+      year,
+      month + 1,
+      0,
+    ).getDate();
+
+    const emptyDays = Array.from(
+      { length: firstWeekday },
+      () => null,
+    );
+
+    const days = Array.from(
+      { length: lastDay },
+      (_, index) => index + 1,
+    );
+
+    return [...emptyDays, ...days];
+  }, [calendarMonth]);
+
+  const publishedSchedules = schedules.filter(
+    (schedule) =>
+      currentTime >=
+      new Date(
+        schedule.responseStart,
+      ).getTime(),
+  );
+
+  const selectedSchedules =
+    publishedSchedules.filter(
+      (schedule) =>
+        schedule.date === selectedDate,
+    );
+
+  const visibleSchedules =
+    publishedSchedules.filter(
+      (schedule) =>
+        currentTime <
+        getScheduleEndTime(schedule),
+    );
+
+  const canAnswerAttendance =
+    selectedSchedule !== null &&
+    isAttendancePeriodOpen(
+      selectedSchedule,
+      currentTime,
+    );
+
+  const selectedScheduleRecords = selectedSchedule
+    ? attendanceRecords[selectedSchedule.id] ??
+    createDefaultAttendanceRecords(
+      displayMembers,
+    )
+    : [];
+
+  const monthTitle = new Intl.DateTimeFormat("ja-JP", {
+    year: "numeric",
+    month: "long",
+  }).format(calendarMonth);
+
+  const getMyAttendance = (scheduleId: number) => {
+    return attendanceRecords[scheduleId]?.find(
+      (record) =>
+        record.memberId === currentMember.id,
+    );
+  };
+
+  const getMyStatus = (
+    scheduleId: number,
+  ): AttendanceStatus => {
+    return (
+      getMyAttendance(scheduleId)?.status ?? "未回答"
+    );
+  };
+
+  const moveMonth = (amount: number) => {
+    const newMonth = new Date(
+      calendarMonth.getFullYear(),
+      calendarMonth.getMonth() + amount,
+      1,
+    );
+
+    setCalendarMonth(newMonth);
+
+    setSelectedDate(
+      createDateString(
+        newMonth.getFullYear(),
+        newMonth.getMonth(),
+        1,
+      ),
+    );
+  };
+
+  const addSchedule = (data: NewScheduleData) => {
+    if (!isAdmin) {
+      alert("予定を追加できるのは管理者だけです。");
+      setIsScheduleFormOpen(false);
+      return;
+    }
+
+    const newSchedule: Schedule = {
+      id: Date.now(),
+      ...data,
+    };
+
+    setSchedules((currentSchedules) =>
+      [...currentSchedules, newSchedule].sort(
+        (scheduleA, scheduleB) =>
+          new Date(
+            `${scheduleA.date}T${scheduleA.startTime}`,
+          ).getTime() -
+          new Date(
+            `${scheduleB.date}T${scheduleB.startTime}`,
+          ).getTime(),
+      ),
+    );
+
+    setAttendanceRecords((currentRecords) => ({
+      ...currentRecords,
+      [newSchedule.id]:
+        createDefaultAttendanceRecords(
+          displayMembers,
+        ),
+    }));
+
+    const newScheduleDate = new Date(
+      `${newSchedule.date}T00:00:00`,
+    );
+
+    setCalendarMonth(
+      new Date(
+        newScheduleDate.getFullYear(),
+        newScheduleDate.getMonth(),
+        1,
+      ),
+    );
+
+    setSelectedDate(newSchedule.date);
+    setSelectedMenu("予定");
+    setSelectedSchedule(null);
+    setIsScheduleFormOpen(false);
+
+    window.scrollTo({
+      top: 0,
+      behavior: "smooth",
+    });
+
+    setSuccessMessage("予定を登録しました");
+  };
+
+  const openScheduleEdit = (
+    schedule: Schedule,
+  ) => {
+    if (!isAdmin) {
+      return;
+    }
+
+    setEditingSchedule(schedule);
+    setSelectedSchedule(null);
+    setIsScheduleFormOpen(true);
+
+    window.scrollTo({
+      top: 0,
+      behavior: "smooth",
+    });
+  };
+
+  const closeScheduleForm = () => {
+    setIsScheduleFormOpen(false);
+
+    if (editingSchedule) {
+      setSelectedSchedule(
+        editingSchedule,
+      );
+    }
+
+    setEditingSchedule(null);
+
+    window.scrollTo({
+      top: 0,
+      behavior: "smooth",
+    });
+  };
+
+  const updateSchedule = (
+    data: NewScheduleData,
+  ) => {
+    if (!editingSchedule || !isAdmin) {
+      return;
+    }
+
+    const updatedSchedule: Schedule = {
+      id: editingSchedule.id,
+      ...data,
+    };
+
+    setSchedules((currentSchedules) =>
+      currentSchedules
+        .map((schedule) =>
+          schedule.id ===
+            updatedSchedule.id
+            ? updatedSchedule
+            : schedule,
+        )
+        .sort(
+          (scheduleA, scheduleB) =>
+            new Date(
+              `${scheduleA.date}T${scheduleA.startTime}`,
+            ).getTime() -
+            new Date(
+              `${scheduleB.date}T${scheduleB.startTime}`,
+            ).getTime(),
+        ),
+    );
+
+    const updatedDate = new Date(
+      `${updatedSchedule.date}T00:00:00`,
+    );
+
+    setCalendarMonth(
+      new Date(
+        updatedDate.getFullYear(),
+        updatedDate.getMonth(),
+        1,
+      ),
+    );
+
+    setSelectedDate(updatedSchedule.date);
+    setSelectedSchedule(updatedSchedule);
+    setEditingSchedule(null);
+    setIsScheduleFormOpen(false);
+
+    window.scrollTo({
+      top: 0,
+      behavior: "smooth",
+    });
+
+    setSuccessMessage("変更を保存しました");
+
+  };
+
+  const deleteSchedule = () => {
+    if (!editingSchedule || !isAdmin) {
+      return;
+    }
+
+    const deletingScheduleId =
+      editingSchedule.id;
+
+    setSchedules((currentSchedules) =>
+      currentSchedules.filter(
+        (schedule) =>
+          schedule.id !== deletingScheduleId,
+      ),
+    );
+
+    setAttendanceRecords(
+      (currentRecords) => {
+        const nextRecords = {
+          ...currentRecords,
+        };
+
+        delete nextRecords[
+          deletingScheduleId
+        ];
+
+        return nextRecords;
+      },
+    );
+
+    setIsDeleteConfirmOpen(false);
+    setIsScheduleFormOpen(false);
+    setEditingSchedule(null);
+    setSelectedSchedule(null);
+    setSelectedMenu("予定");
+
+    window.scrollTo({
+      top: 0,
+      behavior: "smooth",
+    });
+
+    setSuccessMessage("削除しました");
+
+  };
+
+  const openScheduleDetail = (schedule: Schedule) => {
+    const scheduleRecords =
+      attendanceRecords[schedule.id] ??
+      createDefaultAttendanceRecords(
+        displayMembers,
+      );
+
+    const myRecord = scheduleRecords.find(
+      (record) =>
+        record.memberId === currentMember.id,
+    );
+
+    if (!attendanceRecords[schedule.id]) {
+      setAttendanceRecords((currentRecords) => ({
+        ...currentRecords,
+        [schedule.id]: scheduleRecords,
+      }));
+    }
+
+    setSelectedSchedule(schedule);
+    setSelectedAttendance(
+      myRecord?.status ?? "未回答",
+    );
+    setSelectedComment(myRecord?.comment ?? "");
+
+    window.scrollTo({
+      top: 0,
+      behavior: "smooth",
+    });
+  };
+
+  const closeScheduleDetail = () => {
+    setSelectedSchedule(null);
+  };
+
+  const saveAttendance = () => {
+    if (!selectedSchedule) {
+      return;
+    }
+
+    if (
+      !isAttendancePeriodOpen(
+        selectedSchedule,
+        Date.now(),
+      )
+    ) {
+      alert(
+        "現在は出欠回答期間外です。",
+      );
+      return;
+    }
+
+    if (selectedAttendance === "未回答") {
+      alert(
+        "出席・欠席・未定のいずれかを選択してください。",
+      );
+      return;
+    }
+
+    setAttendanceRecords((currentRecords) => {
+      const scheduleRecords =
+        currentRecords[selectedSchedule.id] ??
+        createDefaultAttendanceRecords(
+          displayMembers,
+        );
+
+      const newRecord: AttendanceRecord = {
+        memberId: currentMember.id,
+        name: currentMember.name,
+        status: selectedAttendance,
+        comment: selectedComment.trim(),
+      };
+
+      const recordExists = scheduleRecords.some(
+        (record) =>
+          record.memberId === currentMember.id,
+      );
+
+      const updatedRecords = recordExists
+        ? scheduleRecords.map((record) =>
+          record.memberId === currentMember.id
+            ? newRecord
+            : record,
+        )
+        : [...scheduleRecords, newRecord];
+
+      return {
+        ...currentRecords,
+        [selectedSchedule.id]: updatedRecords,
+      };
+    });
+
+    setSelectedSchedule(null);
+    setIsScheduleFormOpen(false);
+    setSelectedMenu("予定");
+
+    window.scrollTo({
+      top: 0,
+      behavior: "smooth",
+    });
+
+    setSuccessMessage("回答を保存しました");
+  };
+
+  const changeMenu = (menu: MenuName) => {
+    setSelectedSchedule(null);
+    setIsScheduleFormOpen(false);
+    setSelectedMenu(menu);
+
+    window.scrollTo({
+      top: 0,
+      behavior: "smooth",
+    });
+  };
+
+  const attendingCount =
+    selectedScheduleRecords.filter(
+      (record) => record.status === "出席",
+    ).length;
+
+  const absentCount = selectedScheduleRecords.filter(
+    (record) => record.status === "欠席",
+  ).length;
+
+  const undecidedCount =
+    selectedScheduleRecords.filter(
+      (record) => record.status === "未定",
+    ).length;
+
+  if (
+    !isAuthenticated ||
+    isOnboardingOpen
+  ) {
+    return (
+      <OnboardingFlow
+        initialUser={loggedInUser}
+        mode={onboardingMode}
+        initialRole={onboardingRole}
+        onComplete={completeOnboarding}
+        onCancel={
+          isAuthenticated
+            ? () =>
+              setIsOnboardingOpen(false)
+            : undefined
+        }
+      />
+    );
+  }
+
+  return (
+    <div className="app">
+      <header className="header">
+        <p className="app-title">
+          サークルスクエア
+        </p>
+
+        <h1>
+          {isScheduleFormOpen
+            ? editingSchedule
+              ? "予定を編集"
+              : "予定を追加"
+            : selectedSchedule
+              ? "予定詳細"
+              : selectedMenu}
+        </h1>
+      </header>
+
+      <main className="main">
+        {isScheduleFormOpen && isAdmin ? (
+          <ScheduleForm
+            key={
+              editingSchedule?.id ??
+              "new-schedule"
+            }
+            mode={
+              editingSchedule
+                ? "edit"
+                : "create"
+            }
+            initialData={
+              editingSchedule
+                ? {
+                  title:
+                    editingSchedule.title,
+                  date:
+                    editingSchedule.date,
+                  startTime:
+                    editingSchedule.startTime,
+                  endTime:
+                    editingSchedule.endTime,
+                  location:
+                    editingSchedule.location,
+                  description:
+                    editingSchedule.description,
+                  responseStart:
+                    editingSchedule.responseStart,
+                  responseDeadline:
+                    editingSchedule.responseDeadline,
+                }
+                : undefined
+            }
+            onSave={
+              editingSchedule
+                ? updateSchedule
+                : addSchedule
+            }
+            onCancel={closeScheduleForm}
+            onDelete={
+              editingSchedule
+                ? () =>
+                  setIsDeleteConfirmOpen(
+                    true,
+                  )
+                : undefined
+            }
+          />
+        ) : selectedSchedule ? (
+          <section className="schedule-detail-page">
+            <button
+              type="button"
+              className="detail-back-button"
+              onClick={closeScheduleDetail}
+            >
+              ‹ 戻る
+            </button>
+
+            <article className="schedule-detail-card">
+              <div className="schedule-detail-top">
+                <div>
+                  <p className="detail-date">
+                    {formatScheduleDate(
+                      selectedSchedule.date,
+                    )}
+                  </p>
+
+                  <h2>{selectedSchedule.title}</h2>
+                </div>
+
+                <span
+                  className={`answer-badge answer-${getMyStatus(
+                    selectedSchedule.id,
+                  )}`}
+                >
+                  {getMyStatus(selectedSchedule.id)}
+                </span>
+              </div>
+
+              <div className="detail-information">
+                <div className="detail-information-row">
+                  <span className="detail-information-icon">
+                    🕒
+                  </span>
+
+                  <div>
+                    <small>時間</small>
+                    <p>
+                      {selectedSchedule.startTime}〜
+                      {selectedSchedule.endTime}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="detail-information-row">
+                  <span className="detail-information-icon">
+                    📍
+                  </span>
+
+                  <div>
+                    <small>場所</small>
+                    <p>{selectedSchedule.location}</p>
+                  </div>
+                </div>
+
+                <div className="detail-information-row">
+                  <span className="detail-information-icon">
+                    ⏰
+                  </span>
+
+                  <div>
+                    <small>出欠回答期間</small>
+
+                    <p>
+                      {formatDateTime(
+                        selectedSchedule.responseStart,
+                      )}
+                      から
+                      <br />
+                      {formatDateTime(
+                        selectedSchedule.responseDeadline,
+                      )}
+                      まで
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="detail-description">
+                <h3>予定の詳細</h3>
+
+                <p>
+                  {selectedSchedule.description ||
+                    "予定の詳細はありません。"}
+                </p>
+              </div>
+
+              {isAdmin && (
+                <button
+                  type="button"
+                  className="edit-schedule-button"
+                  onClick={() =>
+                    openScheduleEdit(
+                      selectedSchedule,
+                    )
+                  }
+                >
+                  予定を編集する
+                </button>
+              )}
+            </article>
+
+            {canAnswerAttendance && (
+              <section className="attendance-section">
+                <div className="attendance-heading">
+                  <div>
+                    <p>ATTENDANCE</p>
+                    <h2>自分の出欠を回答</h2>
+                  </div>
+
+                  <span>
+                    現在：
+                    {getMyStatus(selectedSchedule.id)}
+                  </span>
+                </div>
+
+                <div className="attendance-buttons">
+                  <button
+                    type="button"
+                    className={`attendance-button attending ${selectedAttendance === "出席"
+                        ? "selected"
+                        : ""
+                      }`}
+                    onClick={() =>
+                      setSelectedAttendance("出席")
+                    }
+                  >
+                    <span>✓</span>
+                    出席
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`attendance-button absent ${selectedAttendance === "欠席"
+                        ? "selected"
+                        : ""
+                      }`}
+                    onClick={() =>
+                      setSelectedAttendance("欠席")
+                    }
+                  >
+                    <span>×</span>
+                    欠席
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`attendance-button undecided ${selectedAttendance === "未定"
+                        ? "selected"
+                        : ""
+                      }`}
+                    onClick={() =>
+                      setSelectedAttendance("未定")
+                    }
+                  >
+                    <span>?</span>
+                    未定
+                  </button>
+                </div>
+
+                <label className="attendance-comment-field">
+                  <span>コメント（任意）</span>
+
+                  <textarea
+                    value={selectedComment}
+                    maxLength={100}
+                    placeholder="遅刻や欠席理由などを入力できます"
+                    onChange={(event) =>
+                      setSelectedComment(
+                        event.target.value,
+                      )
+                    }
+                  />
+
+                  <small>
+                    {selectedComment.length}/100
+                  </small>
+                </label>
+
+                <button
+                  type="button"
+                  className="save-attendance-button"
+                  onClick={saveAttendance}
+                >
+                  回答を保存する
+                </button>
+              </section>
+            )}
+
+            <section className="attendance-list-section">
+
+              <div className="attendance-list-heading">
+                <div>
+                  <p>MEMBER ATTENDANCE</p>
+                  <h2>みんなの出欠</h2>
+                </div>
+              </div>
+
+              <div className="attendance-counts">
+                <div className="attendance-count attending-count">
+                  <strong>{attendingCount}</strong>
+                  <span>出席</span>
+                </div>
+
+                <div className="attendance-count absent-count">
+                  <strong>{absentCount}</strong>
+                  <span>欠席</span>
+                </div>
+
+                <div className="attendance-count undecided-count">
+                  <strong>{undecidedCount}</strong>
+                  <span>未定</span>
+                </div>
+              </div>
+
+              <div className="attendance-table-wrapper">
+                <table className="attendance-table">
+                  <thead>
+                    <tr>
+                      <th>名前</th>
+                      <th>出欠</th>
+                      <th>コメント</th>
+                    </tr>
+                  </thead>
+
+                  <tbody>
+                    {selectedScheduleRecords.map(
+                      (record) => (
+                        <tr
+                          key={record.memberId}
+                          className={
+                            record.memberId ===
+                              currentMember.id
+                              ? "current-member-row"
+                              : ""
+                          }
+                        >
+                          <td>
+
+                            <strong
+                              className={`gender-name gender-${displayMembers.find(
+                                (member) =>
+                                  member.id === record.memberId,
+                              )?.gender ?? "male"
+                                }`}
+                            >
+                              {record.name}
+                            </strong>
+
+                            {record.memberId ===
+                              currentMember.id && (
+                                <span className="my-label">
+                                  自分
+                                </span>
+                              )}
+                          </td>
+
+                          <td>
+                            <span
+                              className={`attendance-table-status answer-${record.status}`}
+                            >
+                              {record.status}
+                            </span>
+                          </td>
+
+                          <td>
+                            {record.comment || (
+                              <span className="no-comment">
+                                －
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      ),
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </section>
+        ) : (
+          <>
+            {selectedMenu === "予定" && (
+              <section>
+                <h2>今後の予定</h2>
+
+                {visibleSchedules.map((schedule) => (
+                  <button
+                    type="button"
+                    className="schedule-card schedule-card-button"
+                    key={schedule.id}
+                    onClick={() =>
+                      openScheduleDetail(schedule)
+                    }
+                  >
+                    <div className="schedule-card-header">
+                      <div>
+                        <p className="date">
+                          {formatScheduleDate(
+                            schedule.date,
+                          )}
+                        </p>
+
+                        <h3>{schedule.title}</h3>
+                      </div>
+
+                      <span
+                        className={`answer-badge answer-${getMyStatus(
+                          schedule.id,
+                        )}`}
+                      >
+                        {getMyStatus(schedule.id)}
+                      </span>
+                    </div>
+
+                    <p>
+                      🕒 {schedule.startTime}〜
+                      {schedule.endTime}
+                    </p>
+
+                    <p>📍 {schedule.location}</p>
+
+                    <p className="deadline">
+                      回答期限：
+                      {formatDateTime(
+                        schedule.responseDeadline,
+                      )}
+                    </p>
+
+                  </button>
+                ))}
+              </section>
+            )}
+
+            {selectedMenu === "カレンダー" && (
+              <section>
+                <div className="calendar-header">
+                  <button
+                    type="button"
+                    className="calendar-nav-button"
+                    onClick={() => moveMonth(-1)}
+                    aria-label="前の月"
+                  >
+                    ‹
+                  </button>
+
+                  <h2 className="calendar-month-title">
+                    {monthTitle}
+                  </h2>
+
+                  <button
+                    type="button"
+                    className="calendar-nav-button"
+                    onClick={() => moveMonth(1)}
+                    aria-label="次の月"
+                  >
+                    ›
+                  </button>
+                </div>
+
+                <div className="calendar-card">
+                  <div className="weekday-grid">
+                    {[
+                      "日",
+                      "月",
+                      "火",
+                      "水",
+                      "木",
+                      "金",
+                      "土",
+                    ].map((weekday) => (
+                      <div
+                        className="weekday"
+                        key={weekday}
+                      >
+                        {weekday}
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="calendar-grid">
+                    {calendarDays.map(
+                      (day, index) => {
+                        if (day === null) {
+                          return (
+                            <div
+                              className="calendar-cell empty"
+                              key={`empty-${index}`}
+                            />
+                          );
+                        }
+
+                        const dateString =
+                          createDateString(
+                            calendarMonth.getFullYear(),
+                            calendarMonth.getMonth(),
+                            day,
+                          );
+
+                        const daySchedules =
+                          publishedSchedules.filter(
+                            (schedule) =>
+                              schedule.date ===
+                              dateString,
+                          );
+
+                        const isSelected =
+                          selectedDate === dateString;
+
+                        return (
+                          <button
+                            type="button"
+                            className={`calendar-cell ${isSelected
+                                ? "selected"
+                                : ""
+                              }`}
+                            key={dateString}
+                            onClick={() =>
+                              setSelectedDate(
+                                dateString,
+                              )
+                            }
+                          >
+                            <span className="calendar-day-number">
+                              {day}
+                            </span>
+
+                            {daySchedules.length >
+                              0 && (
+                                <span className="calendar-dot" />
+                              )}
+                          </button>
+                        );
+                      },
+                    )}
+                  </div>
+                </div>
+
+                <div className="selected-schedule-header">
+                  <div>
+                    <p className="selected-schedule-label">
+                      選択した日
+                    </p>
+
+                    <h3>
+                      {formatScheduleDate(
+                        selectedDate,
+                      )}
+                    </h3>
+                  </div>
+
+                  <span className="selected-schedule-count">
+                    {selectedSchedules.length}件
+                  </span>
+                </div>
+
+                {selectedSchedules.length > 0 ? (
+                  <div className="calendar-event-list">
+                    {selectedSchedules.map(
+                      (schedule) => (
+                        <button
+                          type="button"
+                          className="calendar-event-card calendar-event-button"
+                          key={schedule.id}
+                          onClick={() =>
+                            openScheduleDetail(
+                              schedule,
+                            )
+                          }
+                        >
+                          <div className="calendar-event-time">
+                            <strong>
+                              {schedule.startTime}
+                            </strong>
+                            <span>
+                              {schedule.endTime}
+                            </span>
+                          </div>
+
+                          <div className="calendar-event-line" />
+
+                          <div className="calendar-event-information">
+                            <h3>
+                              {schedule.title}
+                            </h3>
+                            <p>
+                              📍 {schedule.location}
+                            </p>
+
+                            <span className="calendar-answer">
+                              回答：
+                              {getMyStatus(
+                                schedule.id,
+                              )}
+                            </span>
+                          </div>
+
+                          <span className="calendar-event-arrow">
+                            ›
+                          </span>
+                        </button>
+                      ),
+                    )}
+                  </div>
+                ) : (
+                  <div className="calendar-empty-message">
+                    <span>📭</span>
+                    <h3>予定はありません</h3>
+                    <p>
+                      この日には予定が登録されていません。
+                    </p>
+                  </div>
+                )}
+              </section>
+            )}
+
+            {selectedMenu === "メンバー" && (
+              <section>
+                <h2>メンバー一覧</h2>
+
+                {displayMembers.map((member) => (
+                  <article
+                    className="member-card"
+                    key={member.id}
+                  >
+                    <div className="member-icon">
+                      {member.name.charAt(0)}
+                    </div>
+
+                    <div className="member-information">
+                      <h3
+                        className={`gender-name gender-${member.gender}`}
+                      >
+                        {member.name}
+                      </h3>
+
+                      <p>{member.university}</p>
+
+                      <p>
+                        {member.facultyDepartment}
+                      </p>
+
+                      <p>
+                        {member.grade}
+
+                        {calculateAge(member.birthday) !==
+                          null &&
+                          `・${calculateAge(
+                            member.birthday,
+                          )}歳`}
+                      </p>
+                    </div>
+                  </article>
+                ))}
+              </section>
+            )}
+
+            {selectedMenu === "マイページ" && (
+              <section>
+                <h2>プロフィール</h2>
+
+                {isAdmin && (
+                  <section className="admin-menu">
+                    <div>
+                      <p className="admin-menu-label">
+                        ADMIN MENU
+                      </p>
+                      <h2>管理者メニュー</h2>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="admin-schedule-button"
+                      onClick={() => {
+                        setEditingSchedule(null);
+                        setSelectedSchedule(null);
+                        setIsScheduleFormOpen(true);
+
+                        window.scrollTo({
+                          top: 0,
+                          behavior: "smooth",
+                        });
+                      }}
+                    >
+                      新しい予定を登録する
+                    </button>
+                  </section>
+                )}
+
+                <div className="profile-form">
+                  <label>
+                    名前
+
+                    <input
+                      type="text"
+                      value={profileDraft.name}
+                      onChange={(event) =>
+                        setProfileDraft((current) => ({
+                          ...current,
+                          name: event.target.value,
+                        }))
+                      }
+                    />
+                  </label>
+
+                  <label>
+                    性別
+
+                    <select
+                      value={profileDraft.gender}
+                      onChange={(event) =>
+                        setProfileDraft((current) => ({
+                          ...current,
+                          gender:
+                            event.target.value as
+                            | Gender
+                            | "",
+                        }))
+                      }
+                    >
+                      <option value="">
+                        選択してください
+                      </option>
+
+                      <option value="male">
+                        男性
+                      </option>
+
+                      <option value="female">
+                        女性
+                      </option>
+                    </select>
+                  </label>
+
+                  <label>
+                    誕生日
+
+                    <input
+                      type="date"
+                      value={profileDraft.birthday}
+                      max={new Date()
+                        .toISOString()
+                        .split("T")[0]}
+                      onChange={(event) =>
+                        setProfileDraft((current) => ({
+                          ...current,
+                          birthday:
+                            event.target.value,
+                        }))
+                      }
+                    />
+
+                    {profileDraft.birthday &&
+                      calculateAge(
+                        profileDraft.birthday,
+                      ) !== null && (
+                        <small className="profile-age">
+                          現在
+                          {calculateAge(
+                            profileDraft.birthday,
+                          )}
+                          歳
+                        </small>
+                      )}
+                  </label>
+
+                  <label>
+                    大学
+
+                    <input
+                      type="text"
+                      value={profileDraft.university}
+                      placeholder="例：神戸大学"
+                      onChange={(event) =>
+                        setProfileDraft((current) => ({
+                          ...current,
+                          university:
+                            event.target.value,
+                        }))
+                      }
+                    />
+                  </label>
+
+                  <label>
+                    学部・学科
+
+                    <input
+                      type="text"
+                      value={
+                        profileDraft.facultyDepartment
+                      }
+                      placeholder="例：工学部 応用化学科"
+                      onChange={(event) =>
+                        setProfileDraft((current) => ({
+                          ...current,
+                          facultyDepartment:
+                            event.target.value,
+                        }))
+                      }
+                    />
+                  </label>
+
+                  <label>
+                    学年
+
+                    <select
+                      value={profileDraft.grade}
+                      onChange={(event) =>
+                        setProfileDraft((current) => ({
+                          ...current,
+                          grade: event.target.value,
+                        }))
+                      }
+                    >
+                      <option value="">
+                        選択してください
+                      </option>
+
+                      <option value="1年生">
+                        1年生
+                      </option>
+
+                      <option value="2年生">
+                        2年生
+                      </option>
+
+                      <option value="3年生">
+                        3年生
+                      </option>
+
+                      <option value="4年生">
+                        4年生
+                      </option>
+
+                      <option value="大学院生">
+                        大学院生
+                      </option>
+
+                      <option value="社会人">
+                        社会人
+                      </option>
+
+                      <option value="その他">
+                        その他
+                      </option>
+                    </select>
+                  </label>
+
+                  <label>
+                    自己紹介
+
+                    <textarea
+                      value={profileDraft.introduction}
+                      maxLength={150}
+                      placeholder="自己紹介を入力してください"
+                      onChange={(event) =>
+                        setProfileDraft((current) => ({
+                          ...current,
+                          introduction:
+                            event.target.value,
+                        }))
+                      }
+                    />
+                  </label>
+
+                  <button
+                    type="button"
+                    onClick={saveProfile}
+                  >
+                    保存する
+                  </button>
+                </div>
+
+                <section className="account-summary-card">
+                  <h2>所属グループ</h2>
+
+                  <div className="account-summary-row">
+                    <span>現在のグループ</span>
+
+                    <strong>
+                      {activeGroup?.name ?? "未設定"}
+                    </strong>
+                  </div>
+
+                  <div className="account-summary-row">
+                    <span>登録メール</span>
+
+                    <strong>
+                      {loggedInUser?.email ?? "未設定"}
+                    </strong>
+                  </div>
+
+                  {activeMembership?.role === "admin" &&
+                    activeGroup && (
+                      <div className="account-summary-row">
+                        <span>招待コード</span>
+
+                        <strong>
+                          {activeGroup.inviteCode}
+                        </strong>
+                      </div>
+                    )}
+                </section>
+
+                <section className="settings-card">
+                  <h2>設定</h2>
+
+                  <div className="settings-button-list">
+                    <button
+                      type="button"
+                      className="settings-action-button"
+                      onClick={() =>
+                        openGroupOnboarding("admin")
+                      }
+                    >
+                      <span>
+                        新しいグループを作る
+                      </span>
+
+                      <span>›</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      className="settings-action-button"
+                      onClick={() =>
+                        openGroupOnboarding("member")
+                      }
+                    >
+                      <span>
+                        ほかのグループに参加する
+                      </span>
+
+                      <span>›</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      className="settings-action-button logout"
+                      onClick={() =>
+                        setIsLogoutConfirmOpen(true)
+                      }
+                    >
+                      <span>ログアウト</span>
+
+                      <span>›</span>
+                    </button>
+                  </div>
+                </section>
+
+              </section>
+            )}
+          </>
+        )}
+      </main>
+
+      {isLogoutConfirmOpen && (
+        <div
+          className="logout-modal-overlay"
+          role="presentation"
+          onClick={() =>
+            setIsLogoutConfirmOpen(false)
+          }
+        >
+          <div
+            className="logout-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="logout-modal-title"
+            onClick={(event) =>
+              event.stopPropagation()
+            }
+          >
+            <div className="logout-modal-icon">
+              ↪
+            </div>
+
+            <h2 id="logout-modal-title">
+              ログアウトしますか？
+            </h2>
+
+            <p>
+              ログアウトすると、次回アプリを開いたときに
+              ログイン画面が表示されます。
+            </p>
+
+            <div className="logout-modal-buttons">
+              <button
+                type="button"
+                className="logout-cancel-button"
+                onClick={() =>
+                  setIsLogoutConfirmOpen(false)
+                }
+              >
+                キャンセル
+              </button>
+
+              <button
+                type="button"
+                className="logout-confirm-button"
+                onClick={logout}
+              >
+                ログアウト
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {successMessage && (
+        <div
+          className="success-modal-overlay"
+          role="presentation"
+        >
+          <div
+            className="success-modal"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="success-modal-title"
+          >
+            <div className="success-modal-icon">
+              ✓
+            </div>
+
+            <h2 id="success-modal-title">
+              {successMessage}
+            </h2>
+
+            <button
+              type="button"
+              className="success-modal-ok-button"
+              onClick={() =>
+                setSuccessMessage("")
+              }
+            >
+              OK
+            </button>
+          </div>
+        </div>
+      )}
+
+      {isDeleteConfirmOpen &&
+        editingSchedule && (
+          <div
+            className="logout-modal-overlay"
+            role="presentation"
+            onClick={() =>
+              setIsDeleteConfirmOpen(false)
+            }
+          >
+            <div
+              className="logout-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="delete-modal-title"
+              onClick={(event) =>
+                event.stopPropagation()
+              }
+            >
+              <div className="delete-modal-icon">
+                🗑️
+              </div>
+
+              <h2 id="delete-modal-title">
+                本当に削除しますか？
+              </h2>
+
+              <p>
+                「{editingSchedule.title}」を
+                削除します。
+                <br />
+                削除した予定と出欠回答は
+                元に戻せません。
+              </p>
+
+              <div className="logout-modal-buttons">
+                <button
+                  type="button"
+                  className="logout-cancel-button"
+                  onClick={() =>
+                    setIsDeleteConfirmOpen(
+                      false,
+                    )
+                  }
+                >
+                  いいえ
+                </button>
+
+                <button
+                  type="button"
+                  className="delete-confirm-button"
+                  onClick={deleteSchedule}
+                >
+                  はい
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+      <nav className="bottom-menu">
+        {(
+          [
+            "予定",
+            "カレンダー",
+            "メンバー",
+            "マイページ",
+          ] as MenuName[]
+        ).map((menu) => (
+          <button
+            key={menu}
+            type="button"
+            className={
+              selectedMenu === menu
+                ? "active"
+                : ""
+            }
+            onClick={() => changeMenu(menu)}
+          >
+            <span className="menu-icon">
+              {menu === "予定" && "🗒️"}
+              {menu === "カレンダー" && "📅"}
+              {menu === "メンバー" && "👥"}
+              {menu === "マイページ" && "👤"}
+            </span>
+
+            <span>{menu}</span>
+          </button>
+        ))}
+      </nav>
+    </div>
+  );
+}
+
+export default App;
