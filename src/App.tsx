@@ -44,6 +44,18 @@ type Schedule = {
   responseDeadline: string;
 };
 
+type ScheduleDatabaseRow = {
+  id: number | string;
+  title: string;
+  event_date: string;
+  start_time: string;
+  end_time: string;
+  location: string;
+  description: string | null;
+  response_start: string;
+  response_deadline: string;
+};
+
 type MemberRole = "admin" | "member";
 
 type Member = {
@@ -123,6 +135,66 @@ function createDateString(
   const formattedDay = String(day).padStart(2, "0");
 
   return `${year}-${formattedMonth}-${formattedDay}`;
+}
+
+function toLocalDateTimeInputValue(
+  dateTimeString: string,
+) {
+  const date = new Date(dateTimeString);
+
+  if (Number.isNaN(date.getTime())) {
+    return "";
+  }
+
+  const localDate = new Date(
+    date.getTime() -
+      date.getTimezoneOffset() * 60 * 1000,
+  );
+
+  return localDate
+    .toISOString()
+    .slice(0, 16);
+}
+
+function mapScheduleRow(
+  row: ScheduleDatabaseRow,
+): Schedule {
+  return {
+    id: Number(row.id),
+    title: row.title,
+    date: row.event_date,
+    startTime: row.start_time.slice(0, 5),
+    endTime: row.end_time.slice(0, 5),
+    location: row.location,
+    description: row.description ?? "",
+    responseStart:
+      toLocalDateTimeInputValue(
+        row.response_start,
+      ),
+    responseDeadline:
+      toLocalDateTimeInputValue(
+        row.response_deadline,
+      ),
+  };
+}
+
+function createScheduleDatabaseValues(
+  data: NewScheduleData,
+) {
+  return {
+    title: data.title,
+    event_date: data.date,
+    start_time: data.startTime,
+    end_time: data.endTime,
+    location: data.location,
+    description: data.description,
+    response_start: new Date(
+      data.responseStart,
+    ).toISOString(),
+    response_deadline: new Date(
+      data.responseDeadline,
+    ).toISOString(),
+  };
 }
 
 function formatScheduleDate(dateString: string) {
@@ -345,6 +417,75 @@ const adminCandidates = adminMembers.filter(
 
   const [schedules, setSchedules] =
     useState<Schedule[]>(initialSchedules);
+
+  useEffect(() => {
+  let isCancelled = false;
+
+  const loadSchedules = async () => {
+    if (
+      !isAuthenticated ||
+      !activeGroup?.id
+    ) {
+      setSchedules([]);
+      return;
+    }
+
+    const { data, error } = await supabase
+      .from("schedules")
+      .select(`
+        id,
+        title,
+        event_date,
+        start_time,
+        end_time,
+        location,
+        description,
+        response_start,
+        response_deadline
+      `)
+      .eq("group_id", activeGroup.id)
+      .order("event_date", {
+        ascending: true,
+      })
+      .order("start_time", {
+        ascending: true,
+      });
+
+    if (error) {
+      console.error(
+        "予定読み込みエラー:",
+        error,
+      );
+
+      if (!isCancelled) {
+        alert(
+          "予定を読み込めませんでした。",
+        );
+      }
+
+      return;
+    }
+
+    if (isCancelled) {
+      return;
+    }
+
+    const loadedSchedules = (
+      (data ?? []) as ScheduleDatabaseRow[]
+    ).map(mapScheduleRow);
+
+    setSchedules(loadedSchedules);
+  };
+
+  void loadSchedules();
+
+  return () => {
+    isCancelled = true;
+  };
+}, [
+  isAuthenticated,
+  activeGroup?.id,
+]);
 
   const [isScheduleFormOpen, setIsScheduleFormOpen] =
     useState(false);
@@ -968,62 +1109,131 @@ const relinquishAdminRole = async () => {
     );
   };
 
-  const addSchedule = (data: NewScheduleData) => {
-    if (!isAdmin) {
-      alert("予定を追加できるのは管理者だけです。");
-      setIsScheduleFormOpen(false);
-      return;
-    }
+  const addSchedule = async (
+  data: NewScheduleData,
+) => {
+  if (!isAdmin) {
+    alert(
+      "予定を追加できるのは管理者だけです。",
+    );
+    setIsScheduleFormOpen(false);
+    return;
+  }
 
-    const newSchedule: Schedule = {
-      id: Date.now(),
-      ...data,
-    };
+  if (!activeGroup?.id) {
+    alert(
+      "所属グループを確認できませんでした。",
+    );
+    return;
+  }
 
-    setSchedules((currentSchedules) =>
-      [...currentSchedules, newSchedule].sort(
-        (scheduleA, scheduleB) =>
-          new Date(
-            `${scheduleA.date}T${scheduleA.startTime}`,
-          ).getTime() -
-          new Date(
-            `${scheduleB.date}T${scheduleB.startTime}`,
-          ).getTime(),
+  const {
+    data: authUserData,
+    error: authUserError,
+  } = await supabase.auth.getUser();
+
+  if (
+    authUserError ||
+    !authUserData.user
+  ) {
+    console.error(authUserError);
+
+    alert(
+      "ログインユーザーを確認できませんでした。",
+    );
+    return;
+  }
+
+  const {
+    data: insertedRow,
+    error,
+  } = await supabase
+    .from("schedules")
+    .insert({
+      group_id: activeGroup.id,
+      created_by:
+        authUserData.user.id,
+      ...createScheduleDatabaseValues(
+        data,
       ),
+    })
+    .select(`
+      id,
+      title,
+      event_date,
+      start_time,
+      end_time,
+      location,
+      description,
+      response_start,
+      response_deadline
+    `)
+    .single();
+
+  if (error || !insertedRow) {
+    console.error(
+      "予定登録エラー:",
+      error,
     );
 
-    setAttendanceRecords((currentRecords) => ({
+    alert(
+      "予定を登録できませんでした。",
+    );
+    return;
+  }
+
+  const newSchedule = mapScheduleRow(
+    insertedRow as ScheduleDatabaseRow,
+  );
+
+  setSchedules((currentSchedules) =>
+    [...currentSchedules, newSchedule].sort(
+      (scheduleA, scheduleB) =>
+        new Date(
+          `${scheduleA.date}T${scheduleA.startTime}`,
+        ).getTime() -
+        new Date(
+          `${scheduleB.date}T${scheduleB.startTime}`,
+        ).getTime(),
+    ),
+  );
+
+  setAttendanceRecords(
+    (currentRecords) => ({
       ...currentRecords,
       [newSchedule.id]:
         createDefaultAttendanceRecords(
           displayMembers,
         ),
-    }));
+    }),
+  );
 
-    const newScheduleDate = new Date(
-      `${newSchedule.date}T00:00:00`,
-    );
+  const newScheduleDate = new Date(
+    `${newSchedule.date}T00:00:00`,
+  );
 
-    setCalendarMonth(
-      new Date(
-        newScheduleDate.getFullYear(),
-        newScheduleDate.getMonth(),
-        1,
-      ),
-    );
+  setCalendarMonth(
+    new Date(
+      newScheduleDate.getFullYear(),
+      newScheduleDate.getMonth(),
+      1,
+    ),
+  );
 
-    setSelectedDate(newSchedule.date);
-    setSelectedMenu("予定");
-    setSelectedSchedule(null);
-    setIsScheduleFormOpen(false);
+  setSelectedDate(newSchedule.date);
+  setSelectedMenu("予定");
+  setSelectedSchedule(null);
+  setIsScheduleFormOpen(false);
 
-    window.scrollTo({
-      top: 0,
-      behavior: "smooth",
-    });
+  window.scrollTo({
+    top: 0,
+    behavior: "smooth",
+  });
 
-    setSuccessMessage("予定を登録しました");
-  };
+  setSuccessMessage(
+    "予定を登録しました",
+  );
+};
 
   const openScheduleEdit = (
     schedule: Schedule,
@@ -1059,106 +1269,197 @@ const relinquishAdminRole = async () => {
     });
   };
 
-  const updateSchedule = (
-    data: NewScheduleData,
-  ) => {
-    if (!editingSchedule || !isAdmin) {
-      return;
-    }
+  const updateSchedule = async (
+  data: NewScheduleData,
+) => {
+  if (
+    !editingSchedule ||
+    !isAdmin
+  ) {
+    return;
+  }
 
-    const updatedSchedule: Schedule = {
-      id: editingSchedule.id,
-      ...data,
-    };
-
-    setSchedules((currentSchedules) =>
-      currentSchedules
-        .map((schedule) =>
-          schedule.id ===
-            updatedSchedule.id
-            ? updatedSchedule
-            : schedule,
-        )
-        .sort(
-          (scheduleA, scheduleB) =>
-            new Date(
-              `${scheduleA.date}T${scheduleA.startTime}`,
-            ).getTime() -
-            new Date(
-              `${scheduleB.date}T${scheduleB.startTime}`,
-            ).getTime(),
-        ),
+  if (!activeGroup?.id) {
+    alert(
+      "所属グループを確認できませんでした。",
     );
+    return;
+  }
 
-    const updatedDate = new Date(
-      `${updatedSchedule.date}T00:00:00`,
-    );
-
-    setCalendarMonth(
-      new Date(
-        updatedDate.getFullYear(),
-        updatedDate.getMonth(),
-        1,
+  const {
+    data: updatedRow,
+    error,
+  } = await supabase
+    .from("schedules")
+    .update(
+      createScheduleDatabaseValues(
+        data,
       ),
+    )
+    .eq("id", editingSchedule.id)
+    .eq(
+      "group_id",
+      activeGroup.id,
+    )
+    .select(`
+      id,
+      title,
+      event_date,
+      start_time,
+      end_time,
+      location,
+      description,
+      response_start,
+      response_deadline
+    `)
+    .single();
+
+  if (error || !updatedRow) {
+    console.error(
+      "予定編集エラー:",
+      error,
     );
 
-    setSelectedDate(updatedSchedule.date);
-    setSelectedSchedule(updatedSchedule);
-    setEditingSchedule(null);
-    setIsScheduleFormOpen(false);
+    alert(
+      "予定を変更できませんでした。",
+    );
+    return;
+  }
 
-    window.scrollTo({
-      top: 0,
-      behavior: "smooth",
-    });
+  const updatedSchedule =
+    mapScheduleRow(
+      updatedRow as ScheduleDatabaseRow,
+    );
 
-    setSuccessMessage("変更を保存しました");
-
-  };
-
-  const deleteSchedule = () => {
-    if (!editingSchedule || !isAdmin) {
-      return;
-    }
-
-    const deletingScheduleId =
-      editingSchedule.id;
-
-    setSchedules((currentSchedules) =>
-      currentSchedules.filter(
-        (schedule) =>
-          schedule.id !== deletingScheduleId,
+  setSchedules((currentSchedules) =>
+    currentSchedules
+      .map((schedule) =>
+        schedule.id ===
+          updatedSchedule.id
+          ? updatedSchedule
+          : schedule,
+      )
+      .sort(
+        (scheduleA, scheduleB) =>
+          new Date(
+            `${scheduleA.date}T${scheduleA.startTime}`,
+          ).getTime() -
+          new Date(
+            `${scheduleB.date}T${scheduleB.startTime}`,
+          ).getTime(),
       ),
+  );
+
+  const updatedDate = new Date(
+    `${updatedSchedule.date}T00:00:00`,
+  );
+
+  setCalendarMonth(
+    new Date(
+      updatedDate.getFullYear(),
+      updatedDate.getMonth(),
+      1,
+    ),
+  );
+
+  setSelectedDate(
+    updatedSchedule.date,
+  );
+  setSelectedSchedule(
+    updatedSchedule,
+  );
+  setEditingSchedule(null);
+  setIsScheduleFormOpen(false);
+
+  window.scrollTo({
+    top: 0,
+    behavior: "smooth",
+  });
+
+  setSuccessMessage(
+    "変更を保存しました",
+  );
+};
+
+  const deleteSchedule = async () => {
+  if (
+    !editingSchedule ||
+    !isAdmin
+  ) {
+    return;
+  }
+
+  if (!activeGroup?.id) {
+    alert(
+      "所属グループを確認できませんでした。",
+    );
+    return;
+  }
+
+  const deletingScheduleId =
+    editingSchedule.id;
+
+  const { error } = await supabase
+    .from("schedules")
+    .delete()
+    .eq(
+      "id",
+      deletingScheduleId,
+    )
+    .eq(
+      "group_id",
+      activeGroup.id,
     );
 
-    setAttendanceRecords(
-      (currentRecords) => {
-        const nextRecords = {
-          ...currentRecords,
-        };
-
-        delete nextRecords[
-          deletingScheduleId
-        ];
-
-        return nextRecords;
-      },
+  if (error) {
+    console.error(
+      "予定削除エラー:",
+      error,
     );
 
-    setIsDeleteConfirmOpen(false);
-    setIsScheduleFormOpen(false);
-    setEditingSchedule(null);
-    setSelectedSchedule(null);
-    setSelectedMenu("予定");
+    alert(
+      "予定を削除できませんでした。",
+    );
+    return;
+  }
 
-    window.scrollTo({
-      top: 0,
-      behavior: "smooth",
-    });
+  setSchedules((currentSchedules) =>
+    currentSchedules.filter(
+      (schedule) =>
+        schedule.id !==
+        deletingScheduleId,
+    ),
+  );
 
-    setSuccessMessage("削除しました");
+  setAttendanceRecords(
+    (currentRecords) => {
+      const nextRecords = {
+        ...currentRecords,
+      };
 
-  };
+      delete nextRecords[
+        deletingScheduleId
+      ];
+
+      return nextRecords;
+    },
+  );
+
+  setIsDeleteConfirmOpen(false);
+  setIsScheduleFormOpen(false);
+  setEditingSchedule(null);
+  setSelectedSchedule(null);
+  setSelectedMenu("予定");
+
+  window.scrollTo({
+    top: 0,
+    behavior: "smooth",
+  });
+
+  setSuccessMessage(
+    "削除しました",
+  );
+};
 
   const openScheduleDetail = (schedule: Schedule) => {
     const scheduleRecords =
