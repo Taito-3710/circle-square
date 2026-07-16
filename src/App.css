@@ -1465,3 +1465,157 @@ textarea.schedule-form-input {
   font-size: 11px;
   font-weight: bold;
 }
+
+/* 管理者権限設定 */
+
+.admin-role-card {
+  margin-top: 20px;
+  padding: 20px;
+  border: 1px solid #e5e7eb;
+  border-radius: 18px;
+  background: #ffffff;
+  box-shadow: 0 8px 24px rgb(15 23 42 / 6%);
+}
+
+.admin-role-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.admin-role-heading h2 {
+  margin: 4px 0 0;
+  font-size: 20px;
+}
+
+.admin-role-heading > span {
+  flex-shrink: 0;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.current-admin-list {
+  margin-bottom: 20px;
+}
+
+.current-admin-list h3 {
+  margin: 0 0 10px;
+  color: #475569;
+  font-size: 14px;
+}
+
+.current-admin-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  background: #f8fafc;
+}
+
+.current-admin-row + .current-admin-row {
+  margin-top: 8px;
+}
+
+.current-admin-row span {
+  font-weight: 700;
+}
+
+.current-admin-row small {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #e0e7ff;
+  color: #4338ca;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.admin-member-select {
+  display: block;
+  margin-bottom: 12px;
+}
+
+.admin-member-select > span {
+  display: block;
+  margin-bottom: 8px;
+  color: #334155;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.admin-member-select select {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 14px;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  background: #ffffff;
+  color: #0f172a;
+  font: inherit;
+}
+
+.admin-member-select select:focus {
+  border-color: #6366f1;
+  outline: 3px solid rgb(99 102 241 / 15%);
+}
+
+.grant-admin-button {
+  width: 100%;
+  min-height: 48px;
+  border: 0;
+  border-radius: 12px;
+  background: #4f46e5;
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.grant-admin-button:disabled {
+  background: #a5b4fc;
+  cursor: not-allowed;
+}
+
+.admin-role-note {
+  margin: 0;
+  padding: 14px;
+  border-radius: 12px;
+  background: #f8fafc;
+  color: #64748b;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.admin-action-error {
+  margin: 12px 0 0;
+  color: #dc2626;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.relinquish-admin-button {
+  width: 100%;
+  min-height: 48px;
+  margin-top: 20px;
+  border: 1px solid #ef4444;
+  border-radius: 12px;
+  background: #ffffff;
+  color: #dc2626;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.relinquish-admin-button:disabled {
+  border-color: #fca5a5;
+  color: #fca5a5;
+  cursor: not-allowed;
+}

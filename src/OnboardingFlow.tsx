@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { supabase } from "./lib/supabase";
 import "./OnboardingFlow.css";
 
@@ -36,6 +36,22 @@ type OnboardingMode = "first-login" | "group-only";
 type JoinMethod = "invite" | "search";
 type AuthMode = "login" | "signup";
 
+type GroupSearchRow = {
+  id: string;
+  name: string;
+  description: string;
+  created_at: string;
+};
+
+type GroupDatabaseRow = GroupSearchRow & {
+  invite_code?: string | null;
+};
+
+type MembershipDatabaseRow = {
+  group_id: string;
+  role: GroupRole;
+};
+
 type OnboardingFlowProps = {
   initialUser: AppUser | null;
   mode?: OnboardingMode;
@@ -44,35 +60,25 @@ type OnboardingFlowProps = {
   onCancel?: () => void;
 };
 
-type GroupSelection = {
-  membership: GroupMembership;
-  selectedGroup: CircleGroup;
-  newGroup: CircleGroup | null;
-};
+type GroupSelection =
+  | {
+      kind: "create";
+      groupName: string;
+      groupDescription: string;
+    }
+  | {
+      kind: "join-by-invite";
+      inviteCode: string;
+      selectedGroup: CircleGroup;
+    }
+  | {
+      kind: "join-by-search";
+      selectedGroup: CircleGroup;
+    };
 
 const USER_STORAGE_KEY = "circle-square-user";
 const GROUP_STORAGE_KEY = "circle-square-groups";
 const LOGIN_STORAGE_KEY = "circle-square-logged-in";
-
-function createId(prefix: string) {
-  if (
-    typeof crypto !== "undefined" &&
-    "randomUUID" in crypto
-  ) {
-    return `${prefix}-${crypto.randomUUID()}`;
-  }
-
-  return `${prefix}-${Date.now()}-${Math.random()
-    .toString(36)
-    .slice(2, 9)}`;
-}
-
-function createInviteCode() {
-  return Math.random()
-    .toString(36)
-    .slice(2, 8)
-    .toUpperCase();
-}
 
 function readLocalStorage<T>(
   key: string,
@@ -146,6 +152,18 @@ export function setStoredLoginState(
     LOGIN_STORAGE_KEY,
     String(isLoggedIn),
   );
+}
+
+function toCircleGroup(
+  row: GroupDatabaseRow,
+): CircleGroup {
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description ?? "",
+    inviteCode: row.invite_code ?? "",
+    createdAt: row.created_at,
+  };
 }
 
 function OnboardingFlow({
@@ -239,9 +257,11 @@ const [isSubmitting, setIsSubmitting] =
   const [introduction, setIntroduction] =
     useState(baseUser.introduction ?? "");
 
-  const [groups] = useState<CircleGroup[]>(() =>
-    loadStoredGroups(),
-  );
+  const [searchResults, setSearchResults] =
+    useState<CircleGroup[]>([]);
+
+  const [isSearching, setIsSearching] =
+    useState(false);
 
   const [errors, setErrors] = useState<
     Record<string, string>
@@ -250,25 +270,10 @@ const [isSubmitting, setIsSubmitting] =
   const [searchMessage, setSearchMessage] =
     useState("");
 
-  const [pendingUser, setPendingUser] =
-    useState<AppUser | null>(null);
-
-  const [pendingNewGroup, setPendingNewGroup] =
-    useState<CircleGroup | null>(null);
-
-  const searchResults = useMemo(() => {
-    const keyword = searchWord
-      .trim()
-      .toLowerCase();
-
-    if (!keyword) {
-      return [];
-    }
-
-    return groups.filter((group) =>
-      group.name.toLowerCase().includes(keyword),
-    );
-  }, [groups, searchWord]);
+  const [
+    pendingGroupSelection,
+    setPendingGroupSelection,
+  ] = useState<GroupSelection | null>(null);
 
   const clearError = (errorName: string) => {
     setErrors((currentErrors) => {
@@ -374,35 +379,106 @@ const [isSubmitting, setIsSubmitting] =
     return;
   }
 
-  const storedUser = loadStoredUser();
+  const {
+  data: membershipRows,
+  error: membershipsError,
+} = await supabase
+  .from("group_members")
+  .select("group_id, role")
+  .eq("user_id", authData.user.id);
 
-  const isSameStoredUser =
-    storedUser?.email.toLowerCase() ===
-    (
-      authData.user.email ??
-      email.trim()
-    ).toLowerCase();
+if (membershipsError) {
+  console.error(membershipsError);
 
-  const loggedInAppUser: AppUser = {
-    name: profile.name,
-    email:
-      authData.user.email ??
-      email.trim(),
-    gender: profile.gender as Gender,
-    birthday: profile.birthday,
-    university: profile.university,
-    facultyDepartment:
-      profile.department,
-    grade: profile.grade,
-    introduction:
-      profile.introduction ?? "",
-    groups: isSameStoredUser
-      ? storedUser?.groups ?? []
-    : [],
-    activeGroupId: isSameStoredUser
-      ? storedUser?.activeGroupId ?? ""
-    : "",
-  };
+  await supabase.auth.signOut();
+
+  setAuthError(
+    "所属グループを読み込めませんでした。",
+  );
+  setIsSubmitting(false);
+  return;
+}
+
+const memberships: GroupMembership[] =
+  (membershipRows ?? []).map((row) => ({
+    groupId: row.group_id,
+    role: row.role as GroupRole,
+  }));
+
+const groupIds = memberships.map(
+  (membership) => membership.groupId,
+);
+
+let supabaseGroups: CircleGroup[] = [];
+
+if (groupIds.length > 0) {
+  const {
+    data: groupRows,
+    error: groupsError,
+  } = await supabase
+    .from("groups")
+    .select(
+      `
+        id,
+        name,
+        description,
+        invite_code,
+        created_at
+      `,
+    )
+    .in("id", groupIds);
+
+  if (groupsError) {
+    console.error(groupsError);
+
+    await supabase.auth.signOut();
+
+    setAuthError(
+      "グループ情報を読み込めませんでした。",
+    );
+    setIsSubmitting(false);
+    return;
+  }
+
+  supabaseGroups = (
+    (groupRows ?? []) as GroupDatabaseRow[]
+  ).map(toCircleGroup);
+}
+
+const loginEmail =
+  authData.user.email ?? email.trim();
+
+const storedUser = loadStoredUser();
+
+const canReuseActiveGroup =
+  storedUser?.email.toLowerCase() ===
+    loginEmail.toLowerCase() &&
+  memberships.some(
+    (membership) =>
+      membership.groupId ===
+      storedUser.activeGroupId,
+  );
+
+const activeGroupId = canReuseActiveGroup
+  ? storedUser?.activeGroupId ?? ""
+  : memberships[0]?.groupId ?? "";
+
+const loggedInAppUser: AppUser = {
+  name: profile.name,
+  email: loginEmail,
+  gender: profile.gender as Gender,
+  birthday: profile.birthday,
+  university: profile.university,
+  facultyDepartment:
+    profile.department,
+  grade: profile.grade,
+  introduction:
+    profile.introduction ?? "",
+  groups: memberships,
+  activeGroupId,
+};
+
+saveStoredGroups(supabaseGroups);
 
   saveStoredUser(loggedInAppUser);
   setStoredLoginState(true);
@@ -411,193 +487,347 @@ const [isSubmitting, setIsSubmitting] =
   onComplete(loggedInAppUser);
 };
 
-  const searchGroups = () => {
-    setSelectedGroupId("");
+ const searchGroups = async () => {
+  const keyword = searchWord.trim();
 
-    if (!searchWord.trim()) {
-      setSearchMessage(
-        "検索するグループ名を入力してください。",
-      );
-      return;
-    }
+  setSelectedGroupId("");
+  setSearchResults([]);
+  setSearchMessage("");
+  clearError("selectedGroup");
 
-    if (searchResults.length === 0) {
-      setSearchMessage(
-        "そのグループは見つかりませんでした。",
-      );
-      return;
-    }
+  if (!keyword) {
+    setSearchMessage(
+      "検索するグループ名を入力してください。",
+    );
+    return;
+  }
+
+  if (keyword.length < 2) {
+    setSearchMessage(
+      "グループ名を2文字以上入力してください。",
+    );
+    return;
+  }
+
+  setIsSearching(true);
+
+  const { data, error } = await supabase.rpc(
+    "search_circle_groups",
+    {
+      search_text: keyword,
+    },
+  );
+
+  setIsSearching(false);
+
+  if (error) {
+    console.error(error);
 
     setSearchMessage(
-      `${searchResults.length}件のグループが見つかりました。`,
+      "グループを検索できませんでした。",
     );
-  };
+    return;
+  }
 
-  const getGroupSelection =
-    (): GroupSelection | null => {
-      const nextErrors: Record<string, string> = {};
+  const rows = (data ?? []) as GroupSearchRow[];
 
-      if (!role) {
-        nextErrors.role =
-          "管理者かメンバーかを選択してください。";
+  const foundGroups: CircleGroup[] = rows.map(
+    (row) => ({
+      id: row.id,
+      name: row.name,
+      description: row.description ?? "",
+      inviteCode: "",
+      createdAt: row.created_at,
+    }),
+  );
 
-        setErrors(nextErrors);
-        return null;
-      }
+  setSearchResults(foundGroups);
 
-      if (role === "admin") {
-        const trimmedGroupName = groupName.trim();
+  if (foundGroups.length === 0) {
+    setSearchMessage(
+      "そのグループは見つかりませんでした。",
+    );
+    return;
+  }
 
-        if (!trimmedGroupName) {
-          nextErrors.groupName =
-            "グループ名を入力してください。";
-        }
+  setSearchMessage(
+    `${foundGroups.length}件のグループが見つかりました。`,
+  );
+};
+  const getGroupSelection = async ():
+    Promise<GroupSelection | null> => {
+    const nextErrors: Record<string, string> = {};
 
-        const sameNameGroupExists = groups.some(
-          (group) =>
-            group.name.trim().toLowerCase() ===
-            trimmedGroupName.toLowerCase(),
-        );
+    if (!role) {
+      nextErrors.role =
+        "管理者かメンバーかを選択してください。";
 
-        if (sameNameGroupExists) {
-          nextErrors.groupName =
-            "同じ名前のグループがすでにあります。";
-        }
+      setErrors(nextErrors);
+      return null;
+    }
 
-        setErrors(nextErrors);
+    if (role === "admin") {
+      const trimmedGroupName = groupName.trim();
 
-        if (Object.keys(nextErrors).length > 0) {
-          return null;
-        }
-
-        const newGroup: CircleGroup = {
-          id: createId("group"),
-          name: trimmedGroupName,
-          description: groupDescription.trim(),
-          inviteCode: createInviteCode(),
-          createdAt: new Date().toISOString(),
-        };
-
-        return {
-          membership: {
-            groupId: newGroup.id,
-            role: "admin",
-          },
-          selectedGroup: newGroup,
-          newGroup,
-        };
-      }
-
-      let selectedGroup: CircleGroup | undefined;
-
-      if (joinMethod === "invite") {
-        const normalizedInviteCode = inviteCode
-          .trim()
-          .toUpperCase();
-
-        if (!normalizedInviteCode) {
-          nextErrors.inviteCode =
-            "招待コードを入力してください。";
-        } else {
-          selectedGroup = groups.find(
-            (group) =>
-              group.inviteCode.toUpperCase() ===
-              normalizedInviteCode,
-          );
-
-          if (!selectedGroup) {
-            nextErrors.inviteCode =
-              "招待コードに一致するグループがありません。";
-          }
-        }
-      }
-
-      if (joinMethod === "search") {
-        if (!selectedGroupId) {
-          nextErrors.selectedGroup =
-            "参加するグループを選択してください。";
-        } else {
-          selectedGroup = groups.find(
-            (group) =>
-              group.id === selectedGroupId,
-          );
-
-          if (!selectedGroup) {
-            nextErrors.selectedGroup =
-              "選択したグループが見つかりませんでした。";
-          }
-        }
+      if (!trimmedGroupName) {
+        nextErrors.groupName =
+          "グループ名を入力してください。";
       }
 
       setErrors(nextErrors);
 
-      if (!selectedGroup) {
+      if (Object.keys(nextErrors).length > 0) {
         return null;
       }
 
       return {
-        membership: {
-          groupId: selectedGroup.id,
-          role: "member",
-        },
-        selectedGroup,
-        newGroup: null,
+        kind: "create",
+        groupName: trimmedGroupName,
+        groupDescription:
+          groupDescription.trim(),
       };
-    };
+    }
 
-  const saveGroupSelection = (
+    if (joinMethod === "invite") {
+      const normalizedInviteCode = inviteCode
+        .trim()
+        .toUpperCase();
+
+      if (!normalizedInviteCode) {
+        nextErrors.inviteCode =
+          "招待コードを入力してください。";
+
+        setErrors(nextErrors);
+        return null;
+      }
+
+      const { data, error } = await supabase.rpc(
+        "find_circle_group_by_invite",
+        {
+          search_invite_code:
+            normalizedInviteCode,
+        },
+      );
+
+      if (error) {
+        console.error(error);
+        nextErrors.inviteCode =
+          "招待コードを確認できませんでした。";
+
+        setErrors(nextErrors);
+        return null;
+      }
+
+      const rows =
+        (data ?? []) as GroupSearchRow[];
+      const row = rows[0];
+
+      if (!row) {
+        nextErrors.inviteCode =
+          "招待コードに一致するグループがありません。";
+
+        setErrors(nextErrors);
+        return null;
+      }
+
+      setErrors({});
+
+      return {
+        kind: "join-by-invite",
+        inviteCode: normalizedInviteCode,
+        selectedGroup: toCircleGroup(row),
+      };
+    }
+
+    if (!selectedGroupId) {
+      nextErrors.selectedGroup =
+        "参加するグループを選択してください。";
+
+      setErrors(nextErrors);
+      return null;
+    }
+
+    const selectedGroup = searchResults.find(
+      (group) =>
+        group.id === selectedGroupId,
+    );
+
+    if (!selectedGroup) {
+      nextErrors.selectedGroup =
+        "選択したグループが見つかりませんでした。";
+
+      setErrors(nextErrors);
+      return null;
+    }
+
+    setErrors({});
+
+    return {
+      kind: "join-by-search",
+      selectedGroup,
+    };
+  };
+
+  const executeGroupSelection = async (
     selection: GroupSelection,
-  ) => {
-    const isAlreadyMember = baseUser.groups.some(
+    sourceUser: AppUser,
+  ): Promise<AppUser | null> => {
+    let selectedGroup: CircleGroup;
+    let membershipRole: GroupRole;
+
+    if (selection.kind === "create") {
+      const { data, error } = await supabase.rpc(
+        "create_circle_group",
+        {
+          group_name: selection.groupName,
+          group_description:
+            selection.groupDescription,
+        },
+      );
+
+      if (error) {
+        console.error(error);
+        setAuthError(
+          `グループを作成できませんでした：${error.message}`,
+        );
+        return null;
+      }
+
+      const row = (Array.isArray(data)
+        ? data[0]
+        : data) as GroupDatabaseRow | null;
+
+      if (!row) {
+        setAuthError(
+          "作成したグループ情報を取得できませんでした。",
+        );
+        return null;
+      }
+
+      selectedGroup = toCircleGroup(row);
+      membershipRole = "admin";
+    } else if (
+      selection.kind === "join-by-invite"
+    ) {
+      const { data, error } = await supabase.rpc(
+        "join_circle_group",
+        {
+          group_invite_code:
+            selection.inviteCode,
+        },
+      );
+
+      if (error) {
+        console.error(error);
+        setAuthError(
+          `グループに参加できませんでした：${error.message}`,
+        );
+        return null;
+      }
+
+      const membership = (Array.isArray(data)
+        ? data[0]
+        : data) as MembershipDatabaseRow | null;
+
+      selectedGroup = selection.selectedGroup;
+      membershipRole =
+        membership?.role ?? "member";
+    } else {
+      const { data, error } = await supabase.rpc(
+        "join_circle_group_by_id",
+        {
+          target_group_id:
+            selection.selectedGroup.id,
+        },
+      );
+
+      if (error) {
+        console.error(error);
+        setAuthError(
+          `グループに参加できませんでした：${error.message}`,
+        );
+        return null;
+      }
+
+      const membership = (Array.isArray(data)
+        ? data[0]
+        : data) as MembershipDatabaseRow | null;
+
+      selectedGroup = selection.selectedGroup;
+      membershipRole =
+        membership?.role ?? "member";
+    }
+
+    const isAlreadyMember = sourceUser.groups.some(
       (membership) =>
-        membership.groupId ===
-        selection.membership.groupId,
+        membership.groupId === selectedGroup.id,
     );
 
     const nextUser: AppUser = {
-      ...baseUser,
-      name: name.trim(),
-      email: email.trim(),
+      ...sourceUser,
       groups: isAlreadyMember
-        ? baseUser.groups
+        ? sourceUser.groups
         : [
-          ...baseUser.groups,
-          selection.membership,
-        ],
-      activeGroupId:
-        selection.selectedGroup.id,
+            ...sourceUser.groups,
+            {
+              groupId: selectedGroup.id,
+              role: membershipRole,
+            },
+          ],
+      activeGroupId: selectedGroup.id,
     };
 
-    if (isGroupOnly) {
-      const nextGroups = selection.newGroup
-        ? [...groups, selection.newGroup]
-        : groups;
+    const storedGroups = loadStoredGroups();
+    const nextStoredGroups = [
+      ...storedGroups.filter(
+        (group) => group.id !== selectedGroup.id,
+      ),
+      selectedGroup,
+    ];
 
-      saveStoredGroups(nextGroups);
-      saveStoredUser(nextUser);
-      setStoredLoginState(true);
-      onComplete(nextUser);
+    saveStoredGroups(nextStoredGroups);
+    saveStoredUser(nextUser);
+
+    return nextUser;
+  };
+
+  const goToNextStepFromGroup = async () => {
+    setAuthError("");
+    setIsSubmitting(true);
+
+    const selection = await getGroupSelection();
+
+    if (!selection) {
+      setIsSubmitting(false);
       return;
     }
 
-    setPendingUser(nextUser);
-    setPendingNewGroup(selection.newGroup);
+    if (isGroupOnly) {
+      const completedUser =
+        await executeGroupSelection(
+          selection,
+          baseUser,
+        );
+
+      setIsSubmitting(false);
+
+      if (!completedUser) {
+        return;
+      }
+
+      setStoredLoginState(true);
+      onComplete(completedUser);
+      return;
+    }
+
+    setPendingGroupSelection(selection);
+    setIsSubmitting(false);
     setStep(3);
 
     window.scrollTo({
       top: 0,
       behavior: "smooth",
     });
-  };
-
-  const goToNextStepFromGroup = () => {
-    const selection = getGroupSelection();
-
-    if (!selection) {
-      return;
-    }
-
-    saveGroupSelection(selection);
   };
 
   const finishRegistration = async () => {
@@ -706,11 +936,16 @@ const [isSubmitting, setIsSubmitting] =
     return;
   }
 
-  const userBeforeProfile =
-    pendingUser ?? baseUser;
+  if (!pendingGroupSelection) {
+    setAuthError(
+      "グループ設定が見つかりません。前の画面から設定し直してください。",
+    );
+    setIsSubmitting(false);
+    return;
+  }
 
-  const completedUser: AppUser = {
-    ...userBeforeProfile,
+  const userBeforeGroup: AppUser = {
+    ...baseUser,
     name: name.trim(),
     email: email.trim(),
     gender: gender as Gender,
@@ -723,12 +958,17 @@ const [isSubmitting, setIsSubmitting] =
       introduction.trim(),
   };
 
-  const nextGroups = pendingNewGroup
-    ? [...groups, pendingNewGroup]
-    : groups;
+  const completedUser =
+    await executeGroupSelection(
+      pendingGroupSelection,
+      userBeforeGroup,
+    );
 
-  saveStoredGroups(nextGroups);
-  saveStoredUser(completedUser);
+  if (!completedUser) {
+    setIsSubmitting(false);
+    return;
+  }
+
   setStoredLoginState(true);
   setIsSubmitting(false);
 
@@ -740,8 +980,7 @@ const [isSubmitting, setIsSubmitting] =
     setSearchMessage("");
 
     if (step === 3) {
-      setPendingUser(null);
-      setPendingNewGroup(null);
+      setPendingGroupSelection(null);
       setStep(2);
       return;
     }
@@ -1277,8 +1516,9 @@ const [isSubmitting, setIsSubmitting] =
                       <button
                         type="button"
                         onClick={searchGroups}
-                      >
-                        検索
+                        disabled={isSearching}
+                       >
+                         {isSearching ? "検索中" : "検索"}
                       </button>
                     </div>
 
@@ -1358,11 +1598,14 @@ const [isSubmitting, setIsSubmitting] =
             <button
               type="button"
               className="onboarding-primary-button"
+              disabled={isSubmitting}
               onClick={goToNextStepFromGroup}
             >
-              {isGroupOnly
-                ? "このグループを設定する"
-                : "次へ"}
+              {isSubmitting
+                ? "処理中..."
+                : isGroupOnly
+                  ? "このグループを設定する"
+                  : "次へ"}
             </button>
           </section>
         )}

@@ -10,12 +10,14 @@ import OnboardingFlow, {
   isStoredLoggedIn,
   loadStoredGroups,
   loadStoredUser,
+  saveStoredGroups,
   saveStoredUser,
   setStoredLoginState,
 } from "./OnboardingFlow";
 import ScheduleForm, {
   type NewScheduleData,
 } from "./ScheduleForm";
+import { supabase } from "./lib/supabase";
 import "./App.css";
 
 type MenuName =
@@ -53,6 +55,27 @@ type Member = {
   facultyDepartment: string;
   grade: string;
   introduction: string;
+  role: MemberRole;
+};
+
+type AdminMemberProfile = {
+  name: string;
+  gender: Gender;
+};
+
+type AdminMemberDatabaseRow = {
+  user_id: string;
+  role: MemberRole;
+  profiles:
+    | AdminMemberProfile
+    | AdminMemberProfile[]
+    | null;
+};
+
+type AdminMember = {
+  userId: string;
+  name: string;
+  gender: Gender;
   role: MemberRole;
 };
 
@@ -203,6 +226,32 @@ function App() {
     setIsDeleteConfirmOpen,
   ] = useState(false);
 
+  const [adminMembers, setAdminMembers] =
+  useState<AdminMember[]>([]);
+
+const [
+  currentAuthUserId,
+  setCurrentAuthUserId,
+] = useState("");
+
+const [
+  selectedAdminUserId,
+  setSelectedAdminUserId,
+] = useState("");
+
+const [
+  isAdminActionLoading,
+  setIsAdminActionLoading,
+] = useState(false);
+
+const [
+  isRelinquishConfirmOpen,
+  setIsRelinquishConfirmOpen,
+] = useState(false);
+
+const [adminActionError, setAdminActionError] =
+  useState("");
+
   const [profileDraft, setProfileDraft] =
     useState({
       name: loggedInUser?.name ?? "",
@@ -257,6 +306,14 @@ function App() {
 
   const isAdmin =
     currentMember.role === "admin";
+
+  const adminCount = adminMembers.filter(
+  (member) => member.role === "admin",
+).length;
+
+const adminCandidates = adminMembers.filter(
+  (member) => member.role === "member",
+);
 
   const displayMembers = useMemo(
     () => [
@@ -399,6 +456,116 @@ function App() {
     };
   }, []);
 
+  useEffect(() => {
+  let isCancelled = false;
+
+  const loadAdminMembers = async () => {
+    if (
+      !isAuthenticated ||
+      !activeGroup?.id
+    ) {
+      setAdminMembers([]);
+      setCurrentAuthUserId("");
+      setSelectedAdminUserId("");
+      return;
+    }
+
+    setAdminActionError("");
+
+    const {
+      data: authUserData,
+      error: authUserError,
+    } = await supabase.auth.getUser();
+
+    if (
+      authUserError ||
+      !authUserData.user
+    ) {
+      console.error(authUserError);
+
+      if (!isCancelled) {
+        setAdminActionError(
+          "ログインユーザーを確認できませんでした。",
+        );
+      }
+
+      return;
+    }
+
+    const { data, error } = await supabase
+      .from("group_members")
+      .select(
+        `
+          user_id,
+          role,
+          profiles!group_members_user_id_fkey (
+            name,
+            gender
+          )
+        `,
+      )
+      .eq("group_id", activeGroup.id);
+
+    if (error) {
+      console.error(error);
+
+      if (!isCancelled) {
+        setAdminActionError(
+          "メンバー情報を読み込めませんでした。",
+        );
+      }
+
+      return;
+    }
+
+    const rows =
+      (data ?? []) as unknown as
+      AdminMemberDatabaseRow[];
+
+    const loadedMembers = rows.flatMap(
+      (row): AdminMember[] => {
+        const profile = Array.isArray(
+          row.profiles,
+        )
+          ? row.profiles[0]
+          : row.profiles;
+
+        if (!profile) {
+          return [];
+        }
+
+        return [
+          {
+            userId: row.user_id,
+            name: profile.name,
+            gender: profile.gender,
+            role: row.role,
+          },
+        ];
+      },
+    );
+
+    if (isCancelled) {
+      return;
+    }
+
+    setCurrentAuthUserId(
+      authUserData.user.id,
+    );
+
+    setAdminMembers(loadedMembers);
+  };
+
+  void loadAdminMembers();
+
+  return () => {
+    isCancelled = true;
+  };
+}, [
+  isAuthenticated,
+  activeGroup?.id,
+]);
+
   const completeOnboarding = (
     user: AppUser,
   ) => {
@@ -443,6 +610,180 @@ function App() {
       top: 0,
     });
   };
+
+  const grantAdminRole = async () => {
+  if (
+    !activeGroup ||
+    !selectedAdminUserId ||
+    !isAdmin
+  ) {
+    setAdminActionError(
+      "管理者にするメンバーを選択してください。",
+    );
+    return;
+  }
+
+  const selectedMember =
+    adminCandidates.find(
+      (member) =>
+        member.userId ===
+        selectedAdminUserId,
+    );
+
+  setIsAdminActionLoading(true);
+  setAdminActionError("");
+
+  const { error } = await supabase.rpc(
+    "grant_circle_admin",
+    {
+      target_group_id: activeGroup.id,
+      target_user_id:
+        selectedAdminUserId,
+    },
+  );
+
+  if (error) {
+    console.error(error);
+
+    setAdminActionError(
+      "管理者権限を付与できませんでした。",
+    );
+    setIsAdminActionLoading(false);
+    return;
+  }
+
+  setAdminMembers((currentMembers) =>
+    currentMembers.map((member) =>
+      member.userId ===
+      selectedAdminUserId
+        ? {
+          ...member,
+          role: "admin",
+        }
+        : member,
+    ),
+  );
+
+  setSelectedAdminUserId("");
+  setIsAdminActionLoading(false);
+
+  setSuccessMessage(
+    `${selectedMember?.name ?? "選択したメンバー"}に管理者権限を付与しました`,
+  );
+};
+
+const relinquishAdminRole = async () => {
+  if (
+    !activeGroup ||
+    !loggedInUser ||
+    !currentAuthUserId ||
+    !isAdmin
+  ) {
+    setAdminActionError(
+      "管理者権限を確認できませんでした。",
+    );
+    setIsRelinquishConfirmOpen(false);
+    return;
+  }
+
+  setIsAdminActionLoading(true);
+  setAdminActionError("");
+
+  const { data, error } = await supabase.rpc(
+    "relinquish_circle_admin",
+    {
+      target_group_id: activeGroup.id,
+    },
+  );
+
+  if (error) {
+    console.error(error);
+
+    setAdminActionError(
+      "管理者権限を手放せませんでした。",
+    );
+    setIsAdminActionLoading(false);
+    setIsRelinquishConfirmOpen(false);
+    return;
+  }
+
+  const groupWasDeleted = data === true;
+
+  if (groupWasDeleted) {
+    const remainingMemberships =
+      loggedInUser.groups.filter(
+        (membership) =>
+          membership.groupId !==
+          activeGroup.id,
+      );
+
+    const nextActiveGroupId =
+      remainingMemberships[0]?.groupId ?? "";
+
+    const updatedUser: AppUser = {
+      ...loggedInUser,
+      groups: remainingMemberships,
+      activeGroupId:
+        nextActiveGroupId,
+    };
+
+    const nextStoredGroups =
+      loadStoredGroups().filter(
+        (group) =>
+          group.id !== activeGroup.id,
+      );
+
+    saveStoredGroups(nextStoredGroups);
+    saveStoredUser(updatedUser);
+    setLoggedInUser(updatedUser);
+    setAdminMembers([]);
+    setSelectedAdminUserId("");
+
+    setSuccessMessage(
+      "グループを削除しました",
+    );
+  } else {
+    const updatedMemberships =
+      loggedInUser.groups.map(
+        (membership) =>
+          membership.groupId ===
+            activeGroup.id
+            ? {
+              ...membership,
+              role: "member" as GroupRole,
+            }
+            : membership,
+      );
+
+    const updatedUser: AppUser = {
+      ...loggedInUser,
+      groups: updatedMemberships,
+    };
+
+    saveStoredUser(updatedUser);
+    setLoggedInUser(updatedUser);
+
+    setAdminMembers(
+      (currentMembers) =>
+        currentMembers.map((member) =>
+          member.userId ===
+          currentAuthUserId
+            ? {
+              ...member,
+              role: "member",
+            }
+            : member,
+        ),
+    );
+
+    setSuccessMessage(
+      "管理者権限を手放しました",
+    );
+  }
+
+  setIsAdminActionLoading(false);
+  setIsRelinquishConfirmOpen(false);
+};
 
   const saveProfile = () => {
     if (!loggedInUser) {
@@ -1609,6 +1950,121 @@ function App() {
                   </section>
                 )}
 
+                {isAdmin && activeGroup && (
+  <section className="admin-role-card">
+    <div className="admin-role-heading">
+      <div>
+        <p className="admin-menu-label">
+          ADMIN ROLE
+        </p>
+
+        <h2>管理者権限</h2>
+      </div>
+
+      <span>
+        現在{adminCount}人
+      </span>
+    </div>
+
+    <div className="current-admin-list">
+      <h3>現在の管理者</h3>
+
+      {adminMembers
+        .filter(
+          (member) =>
+            member.role === "admin",
+        )
+        .map((member) => (
+          <div
+            className="current-admin-row"
+            key={member.userId}
+          >
+            <span
+              className={`gender-name gender-${member.gender}`}
+            >
+              {member.name}
+            </span>
+
+            {member.userId ===
+              currentAuthUserId && (
+                <small>自分</small>
+              )}
+          </div>
+        ))}
+    </div>
+
+    {adminCandidates.length > 0 ? (
+      <>
+        <label className="admin-member-select">
+          <span>
+            管理者にするメンバー
+          </span>
+
+          <select
+            value={selectedAdminUserId}
+            onChange={(event) => {
+              setSelectedAdminUserId(
+                event.target.value,
+              );
+              setAdminActionError("");
+            }}
+          >
+            <option value="">
+              選択してください
+            </option>
+
+            {adminCandidates.map(
+              (member) => (
+                <option
+                  key={member.userId}
+                  value={member.userId}
+                >
+                  {member.name}
+                </option>
+              ),
+            )}
+          </select>
+        </label>
+
+        <button
+          type="button"
+          className="grant-admin-button"
+          disabled={
+            isAdminActionLoading ||
+            !selectedAdminUserId
+          }
+          onClick={grantAdminRole}
+        >
+          {isAdminActionLoading
+            ? "処理中..."
+            : "管理者権限を与える"}
+        </button>
+      </>
+    ) : (
+      <p className="admin-role-note">
+        管理者に変更できる一般メンバーはいません。
+      </p>
+    )}
+
+    {adminActionError && (
+      <p className="admin-action-error">
+        {adminActionError}
+      </p>
+    )}
+
+    <button
+      type="button"
+      className="relinquish-admin-button"
+      disabled={isAdminActionLoading}
+      onClick={() =>
+        setIsRelinquishConfirmOpen(true)
+      }
+    >
+      管理者権限を手放す
+    </button>
+  </section>
+)}
+
                 <div className="profile-form">
                   <label>
                     名前
@@ -1875,6 +2331,75 @@ function App() {
           </>
         )}
       </main>
+
+      {isRelinquishConfirmOpen && (
+  <div
+    className="logout-modal-overlay"
+    role="presentation"
+    onClick={() =>
+      setIsRelinquishConfirmOpen(false)
+    }
+  >
+    <div
+      className="logout-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="relinquish-modal-title"
+      onClick={(event) =>
+        event.stopPropagation()
+      }
+    >
+      <div className="delete-modal-icon">
+        ⚠️
+      </div>
+
+      <h2 id="relinquish-modal-title">
+        管理者権限を手放しますか？
+      </h2>
+
+      <p>
+        {adminCount <= 1 ? (
+          <>
+            管理者権限を手放すと
+            このグループは削除されますが、
+            よろしいですか？
+          </>
+        ) : (
+          <>
+            管理者権限を手放すと
+            一般メンバーになります。
+            <br />
+            グループは削除されません。
+          </>
+        )}
+      </p>
+
+      <div className="logout-modal-buttons">
+        <button
+          type="button"
+          className="logout-cancel-button"
+          disabled={isAdminActionLoading}
+          onClick={() =>
+            setIsRelinquishConfirmOpen(false)
+          }
+        >
+          キャンセル
+        </button>
+
+        <button
+          type="button"
+          className="delete-confirm-button"
+          disabled={isAdminActionLoading}
+          onClick={relinquishAdminRole}
+        >
+          {isAdminActionLoading
+            ? "処理中..."
+            : "権限を手放す"}
+        </button>
+      </div>
+    </div>
+  </div>
+)}
 
       {isLogoutConfirmOpen && (
         <div
