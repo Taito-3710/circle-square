@@ -907,7 +907,25 @@ useEffect(() => {
     });
   };
 
-  const logout = () => {
+    const logout = async () => {
+    const { error } =
+      await supabase.auth.signOut({
+        scope: "local",
+      });
+
+    if (error) {
+      console.error(
+        "ログアウトエラー:",
+        error,
+      );
+
+      alert(
+        "ログアウトできませんでした。",
+      );
+
+      return;
+    }
+
     setIsLogoutConfirmOpen(false);
     setStoredLoginState(false);
     setIsAuthenticated(false);
