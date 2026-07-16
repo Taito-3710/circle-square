@@ -525,6 +525,53 @@
   cursor: pointer;
 }
 
+.auth-mode-tabs {
+  margin-bottom: 22px;
+  padding: 4px;
+  border-radius: 13px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  background-color: #e8eeec;
+}
+
+.auth-mode-tabs button {
+  min-height: 42px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 10px;
+  color: #6b7773;
+  background-color: transparent;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.auth-mode-tabs button.active {
+  color: #245f53;
+  background-color: #ffffff;
+  box-shadow: 0 3px 10px
+    rgba(40, 70, 63, 0.09);
+}
+
+.auth-error {
+  margin: 12px 0 0;
+  padding: 12px;
+  border: 1px solid #efcaca;
+  border-radius: 11px;
+  color: #a63e3e;
+  background-color: #fff6f6;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.6;
+}
+
+.onboarding-primary-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 @media (max-width: 360px) {
   .welcome-page {
     padding-right: 18px;

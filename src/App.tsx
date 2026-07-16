@@ -1711,7 +1711,7 @@ function App() {
                       value={
                         profileDraft.facultyDepartment
                       }
-                      placeholder="例：工学部 応用化学科"
+                      placeholder="例：工学部"
                       onChange={(event) =>
                         setProfileDraft((current) => ({
                           ...current,

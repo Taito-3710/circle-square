@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { supabase } from "./lib/supabase";
 import "./OnboardingFlow.css";
 
 export type GroupRole = "admin" | "member";
@@ -33,6 +34,7 @@ export type AppUser = {
 
 type OnboardingMode = "first-login" | "group-only";
 type JoinMethod = "invite" | "search";
+type AuthMode = "login" | "signup";
 
 type OnboardingFlowProps = {
   initialUser: AppUser | null;
@@ -181,6 +183,18 @@ function OnboardingFlow({
   const [name, setName] = useState(baseUser.name);
   const [email, setEmail] = useState(baseUser.email);
 
+  const [authMode, setAuthMode] =
+  useState<AuthMode>("login");
+
+const [password, setPassword] =
+  useState("");
+
+const [authError, setAuthError] =
+  useState("");
+
+const [isSubmitting, setIsSubmitting] =
+  useState(false);
+
   const [role, setRole] = useState<
     GroupRole | ""
   >(initialRole ?? "");
@@ -264,35 +278,138 @@ function OnboardingFlow({
     });
   };
 
-  const validateAccountInformation = () => {
-    const nextErrors: Record<string, string> = {};
+  const validateAccountInformation = async () => {
+  const nextErrors: Record<string, string> = {};
 
-    if (!name.trim()) {
-      nextErrors.name = "名前を入力してください。";
-    }
+  if (
+    authMode === "signup" &&
+    !name.trim()
+  ) {
+    nextErrors.name =
+      "名前を入力してください。";
+  }
 
-    if (!email.trim()) {
-      nextErrors.email =
-        "メールアドレスを入力してください。";
-    } else if (
-      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
-    ) {
-      nextErrors.email =
-        "正しいメールアドレスを入力してください。";
-    }
+  if (!email.trim()) {
+    nextErrors.email =
+      "メールアドレスを入力してください。";
+  } else if (
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(
+      email.trim(),
+    )
+  ) {
+    nextErrors.email =
+      "正しいメールアドレスを入力してください。";
+  }
 
-    setErrors(nextErrors);
+  if (!password) {
+    nextErrors.password =
+      "パスワードを入力してください。";
+  } else if (password.length < 6) {
+    nextErrors.password =
+      "パスワードは6文字以上にしてください。";
+  }
 
-    if (Object.keys(nextErrors).length > 0) {
-      return;
-    }
+  setErrors(nextErrors);
+  setAuthError("");
 
+  if (Object.keys(nextErrors).length > 0) {
+    return;
+  }
+
+  if (authMode === "signup") {
     setStep(2);
+
     window.scrollTo({
       top: 0,
       behavior: "smooth",
     });
+
+    return;
+  }
+
+  setIsSubmitting(true);
+
+  const {
+    data: authData,
+    error: signInError,
+  } = await supabase.auth.signInWithPassword({
+    email: email.trim(),
+    password,
+  });
+
+  if (signInError || !authData.user) {
+    setAuthError(
+      "メールアドレスまたはパスワードが正しくありません。",
+    );
+    setIsSubmitting(false);
+    return;
+  }
+
+  const {
+    data: profile,
+    error: profileError,
+  } = await supabase
+    .from("profiles")
+    .select(
+      `
+        name,
+        gender,
+        birthday,
+        university,
+        department,
+        grade,
+        introduction
+      `,
+    )
+    .eq("id", authData.user.id)
+    .single();
+
+  if (profileError || !profile) {
+    await supabase.auth.signOut();
+
+    setAuthError(
+      "プロフィール情報が見つかりませんでした。",
+    );
+    setIsSubmitting(false);
+    return;
+  }
+
+  const storedUser = loadStoredUser();
+
+  const isSameStoredUser =
+    storedUser?.email.toLowerCase() ===
+    (
+      authData.user.email ??
+      email.trim()
+    ).toLowerCase();
+
+  const loggedInAppUser: AppUser = {
+    name: profile.name,
+    email:
+      authData.user.email ??
+      email.trim(),
+    gender: profile.gender as Gender,
+    birthday: profile.birthday,
+    university: profile.university,
+    facultyDepartment:
+      profile.department,
+    grade: profile.grade,
+    introduction:
+      profile.introduction ?? "",
+    groups: isSameStoredUser
+      ? storedUser?.groups ?? []
+    : [],
+    activeGroupId: isSameStoredUser
+      ? storedUser?.activeGroupId ?? ""
+    : "",
   };
+
+  saveStoredUser(loggedInAppUser);
+  setStoredLoginState(true);
+  setIsSubmitting(false);
+
+  onComplete(loggedInAppUser);
+};
 
   const searchGroups = () => {
     setSelectedGroupId("");
@@ -483,75 +600,140 @@ function OnboardingFlow({
     saveGroupSelection(selection);
   };
 
-  const finishRegistration = () => {
-    const nextErrors: Record<string, string> = {};
+  const finishRegistration = async () => {
+  const nextErrors: Record<string, string> = {};
 
-    if (!gender) {
-      nextErrors.gender =
-        "性別を選択してください。";
-    }
+  if (!gender) {
+    nextErrors.gender =
+      "性別を選択してください。";
+  }
 
-    if (!birthday) {
+  if (!birthday) {
+    nextErrors.birthday =
+      "誕生日を入力してください。";
+  } else {
+    const birthdayDate = new Date(
+      `${birthday}T00:00:00`,
+    );
+
+    if (birthdayDate > new Date()) {
       nextErrors.birthday =
-        "誕生日を入力してください。";
-    } else {
-      const birthdayDate = new Date(
-        `${birthday}T00:00:00`,
-      );
-
-      if (birthdayDate > new Date()) {
-        nextErrors.birthday =
-          "正しい誕生日を入力してください。";
-      }
+        "正しい誕生日を入力してください。";
     }
+  }
 
-    if (!university.trim()) {
-      nextErrors.university =
-        "大学名を入力してください。";
-    }
+  if (!university.trim()) {
+    nextErrors.university =
+      "大学名を入力してください。";
+  }
 
-    if (!facultyDepartment.trim()) {
-      nextErrors.facultyDepartment =
-        "学部・学科を入力してください。";
-    }
+  if (!facultyDepartment.trim()) {
+    nextErrors.facultyDepartment =
+      "学部・学科を入力してください。";
+  }
 
-    if (!grade) {
-      nextErrors.grade =
-        "学年を選択してください。";
-    }
+  if (!grade) {
+    nextErrors.grade =
+      "学年を選択してください。";
+  }
 
-    setErrors(nextErrors);
+  setErrors(nextErrors);
+  setAuthError("");
 
-    if (Object.keys(nextErrors).length > 0) {
-      return;
-    }
+  if (Object.keys(nextErrors).length > 0) {
+    return;
+  }
 
-    const userBeforeProfile =
-      pendingUser ?? baseUser;
+  setIsSubmitting(true);
 
-    const completedUser: AppUser = {
-      ...userBeforeProfile,
-      name: name.trim(),
-      email: email.trim(),
-      gender: gender as Gender,
-      birthday,
-      university: university.trim(),
-      facultyDepartment:
-        facultyDepartment.trim(),
-      grade,
-      introduction: introduction.trim(),
-    };
+  const {
+    data: authData,
+    error: signUpError,
+  } = await supabase.auth.signUp({
+    email: email.trim(),
+    password,
+  });
 
-    const nextGroups = pendingNewGroup
-      ? [...groups, pendingNewGroup]
-      : groups;
+  if (signUpError || !authData.user) {
+    const alreadyRegistered =
+      signUpError?.message
+        .toLowerCase()
+        .includes("already") ?? false;
 
-    saveStoredGroups(nextGroups);
-    saveStoredUser(completedUser);
-    setStoredLoginState(true);
+    setAuthError(
+      alreadyRegistered
+        ? "このメールアドレスはすでに登録されています。"
+        : "アカウントを登録できませんでした。",
+    );
 
-    onComplete(completedUser);
+    setIsSubmitting(false);
+    return;
+  }
+
+  if (!authData.session) {
+    setAuthError(
+      "メール確認が必要です。届いたメールを確認してからログインしてください。",
+    );
+
+    setIsSubmitting(false);
+    return;
+  }
+
+  const { error: profileError } =
+    await supabase
+      .from("profiles")
+      .insert({
+        id: authData.user.id,
+        name: name.trim(),
+        gender: gender as Gender,
+        birthday,
+        university: university.trim(),
+        department:
+          facultyDepartment.trim(),
+        grade,
+        introduction:
+          introduction.trim(),
+      });
+
+  if (profileError) {
+    await supabase.auth.signOut();
+
+    setAuthError(
+      `プロフィールを保存できませんでした：${profileError.message}`,
+    );
+
+    setIsSubmitting(false);
+    return;
+  }
+
+  const userBeforeProfile =
+    pendingUser ?? baseUser;
+
+  const completedUser: AppUser = {
+    ...userBeforeProfile,
+    name: name.trim(),
+    email: email.trim(),
+    gender: gender as Gender,
+    birthday,
+    university: university.trim(),
+    facultyDepartment:
+      facultyDepartment.trim(),
+    grade,
+    introduction:
+      introduction.trim(),
   };
+
+  const nextGroups = pendingNewGroup
+    ? [...groups, pendingNewGroup]
+    : groups;
+
+  saveStoredGroups(nextGroups);
+  saveStoredUser(completedUser);
+  setStoredLoginState(true);
+  setIsSubmitting(false);
+
+  onComplete(completedUser);
+};
 
   const goBack = () => {
     setErrors({});
@@ -664,10 +846,11 @@ function OnboardingFlow({
 
         <div>
           <p>サークルスクエア</p>
-
           <h1>
             {step === 1 &&
-              "アカウント情報"}
+              (authMode === "login"
+                ? "ログイン"
+                : "アカウント情報")}
 
             {step === 2 &&
               "グループ設定"}
@@ -679,7 +862,8 @@ function OnboardingFlow({
       </header>
 
       <main className="onboarding-main">
-        {!isGroupOnly && (
+        {!isGroupOnly &&
+          authMode === "signup" && (
           <div className="step-indicator">
             {[1, 2, 3].map((stepNumber) => (
               <div
@@ -714,74 +898,162 @@ function OnboardingFlow({
         )}
 
         {step === 1 && (
-          <section className="onboarding-card">
-            <div className="onboarding-card-heading">
-              <p>STEP 1</p>
-              <h2>
-                あなたの情報を教えてください
-              </h2>
-              <span>
-                名前はメンバー一覧や出欠画面に表示されます。
-              </span>
-            </div>
+  <section className="onboarding-card">
+    <div className="auth-mode-tabs">
+      <button
+        type="button"
+        className={
+          authMode === "login"
+            ? "active"
+            : ""
+        }
+        onClick={() => {
+          setAuthMode("login");
+          setErrors({});
+          setAuthError("");
+        }}
+      >
+        ログイン
+      </button>
 
-            <label className="onboarding-field">
-              <span>名前</span>
+      <button
+        type="button"
+        className={
+          authMode === "signup"
+            ? "active"
+            : ""
+        }
+        onClick={() => {
+          setAuthMode("signup");
+          setErrors({});
+          setAuthError("");
+        }}
+      >
+        新規登録
+      </button>
+    </div>
 
-              <input
-                type="text"
-                value={name}
-                placeholder="例：山田 太郎"
-                className={
-                  errors.name ? "has-error" : ""
-                }
-                onChange={(event) => {
-                  setName(event.target.value);
-                  clearError("name");
-                }}
-              />
+    <div className="onboarding-card-heading">
+      <p>
+        {authMode === "login"
+          ? "LOGIN"
+          : "STEP 1"}
+      </p>
 
-              {errors.name && (
-                <small className="field-error">
-                  {errors.name}
-                </small>
-              )}
-            </label>
+      <h2>
+        {authMode === "login"
+          ? "アカウントにログイン"
+          : "アカウントを作成"}
+      </h2>
 
-            <label className="onboarding-field">
-              <span>メールアドレス</span>
+      <span>
+        {authMode === "login"
+          ? "登録したメールアドレスとパスワードを入力してください。"
+          : "名前はメンバー一覧や出欠画面に表示されます。"}
+      </span>
+    </div>
 
-              <input
-                type="email"
-                value={email}
-                placeholder="example@email.com"
-                className={
-                  errors.email ? "has-error" : ""
-                }
-                onChange={(event) => {
-                  setEmail(event.target.value);
-                  clearError("email");
-                }}
-              />
+    {authMode === "signup" && (
+      <label className="onboarding-field">
+        <span>名前</span>
 
-              {errors.email && (
-                <small className="field-error">
-                  {errors.email}
-                </small>
-              )}
-            </label>
+        <input
+          type="text"
+          value={name}
+          placeholder="例：山田 太郎"
+          className={
+            errors.name ? "has-error" : ""
+          }
+          onChange={(event) => {
+            setName(event.target.value);
+            clearError("name");
+          }}
+        />
 
-            <button
-              type="button"
-              className="onboarding-primary-button"
-              onClick={
-                validateAccountInformation
-              }
-            >
-              次へ
-            </button>
-          </section>
+        {errors.name && (
+          <small className="field-error">
+            {errors.name}
+          </small>
         )}
+      </label>
+    )}
+
+    <label className="onboarding-field">
+      <span>メールアドレス</span>
+
+      <input
+        type="email"
+        value={email}
+        placeholder="example@email.com"
+        autoComplete="email"
+        className={
+          errors.email ? "has-error" : ""
+        }
+        onChange={(event) => {
+          setEmail(event.target.value);
+          clearError("email");
+          setAuthError("");
+        }}
+      />
+
+      {errors.email && (
+        <small className="field-error">
+          {errors.email}
+        </small>
+      )}
+    </label>
+
+    <label className="onboarding-field">
+      <span>パスワード</span>
+
+      <input
+        type="password"
+        value={password}
+        placeholder="6文字以上"
+        autoComplete={
+          authMode === "login"
+            ? "current-password"
+            : "new-password"
+        }
+        className={
+          errors.password
+            ? "has-error"
+            : ""
+        }
+        onChange={(event) => {
+          setPassword(event.target.value);
+          clearError("password");
+          setAuthError("");
+        }}
+      />
+
+      {errors.password && (
+        <small className="field-error">
+          {errors.password}
+        </small>
+      )}
+    </label>
+
+    {authError && (
+      <p className="auth-error">
+        {authError}
+      </p>
+    )}
+
+    <button
+      type="button"
+      className="onboarding-primary-button"
+      disabled={isSubmitting}
+      onClick={validateAccountInformation}
+    >
+      {isSubmitting
+        ? "処理中..."
+        : authMode === "login"
+          ? "ログイン"
+          : "次へ"}
+    </button>
+  </section>
+)}
 
         {step === 2 && (
           <section className="onboarding-card">
@@ -1195,7 +1467,7 @@ function OnboardingFlow({
               <input
                 type="text"
                 value={facultyDepartment}
-                placeholder="例：工学部 応用化学科"
+                placeholder="例：工学部"
                 className={
                   errors.facultyDepartment
                     ? "has-error"
@@ -1277,13 +1549,22 @@ function OnboardingFlow({
               </small>
             </label>
 
-            <button
-              type="button"
-              className="onboarding-primary-button"
-              onClick={finishRegistration}
-            >
-              設定を保存して始める
-            </button>
+            {authError && (
+  <p className="auth-error">
+    {authError}
+  </p>
+)}
+
+<button
+  type="button"
+  className="onboarding-primary-button"
+  disabled={isSubmitting}
+  onClick={finishRegistration}
+>
+  {isSubmitting
+    ? "登録中..."
+    : "設定を保存して始める"}
+</button>
           </section>
         )}
 
