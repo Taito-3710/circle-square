@@ -61,6 +61,10 @@ type Member = {
 type AdminMemberProfile = {
   name: string;
   gender: Gender;
+  birthday: string;
+  university: string;
+  department: string;
+  grade: string;
 };
 
 type AdminMemberDatabaseRow = {
@@ -76,6 +80,10 @@ type AdminMember = {
   userId: string;
   name: string;
   gender: Gender;
+  birthday: string;
+  university: string;
+  facultyDepartment: string;
+  grade: string;
   role: MemberRole;
 };
 
@@ -500,7 +508,11 @@ const adminCandidates = adminMembers.filter(
           role,
           profiles!group_members_user_id_fkey (
             name,
-            gender
+            gender,
+            birthday,
+            university,
+            department,
+            grade
           )
         `,
       )
@@ -535,13 +547,18 @@ const adminCandidates = adminMembers.filter(
         }
 
         return [
-          {
-            userId: row.user_id,
-            name: profile.name,
-            gender: profile.gender,
-            role: row.role,
-          },
-        ];
+  {
+    userId: row.user_id,
+    name: profile.name,
+    gender: profile.gender,
+    birthday: profile.birthday,
+    university: profile.university,
+    facultyDepartment:
+      profile.department,
+    grade: profile.grade,
+    role: row.role,
+  },
+];
       },
     );
 
@@ -1881,10 +1898,10 @@ const relinquishAdminRole = async () => {
               <section>
                 <h2>メンバー一覧</h2>
 
-                {displayMembers.map((member) => (
+                {adminMembers.map((member) => (
                   <article
                     className="member-card"
-                    key={member.id}
+                    key={member.userId}
                   >
                     <div className="member-icon">
                       {member.name.charAt(0)}
