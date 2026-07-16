@@ -77,6 +77,7 @@ type AdminMemberProfile = {
   university: string;
   department: string;
   grade: string;
+  introduction: string | null;
 };
 
 type AdminMemberDatabaseRow = {
@@ -96,6 +97,7 @@ type AdminMember = {
   university: string;
   facultyDepartment: string;
   grade: string;
+  introduction: string;
   role: MemberRole;
 };
 
@@ -614,7 +616,8 @@ const adminCandidates = adminMembers.filter(
             birthday,
             university,
             department,
-            grade
+            grade,
+            introduction
           )
         `,
       )
@@ -658,6 +661,8 @@ const adminCandidates = adminMembers.filter(
     facultyDepartment:
       profile.department,
     grade: profile.grade,
+    introduction:
+  profile.introduction ?? "",
     role: row.role,
   },
 ];
@@ -673,6 +678,47 @@ const adminCandidates = adminMembers.filter(
     );
 
     setAdminMembers(loadedMembers);
+
+    const currentProfile =
+  loadedMembers.find(
+    (member) =>
+      member.userId ===
+      authUserData.user.id,
+  );
+
+if (currentProfile) {
+  setLoggedInUser(
+    (currentUser) => {
+      if (!currentUser) {
+        return currentUser;
+      }
+
+      const syncedUser: AppUser = {
+        ...currentUser,
+        name:
+          currentProfile.name,
+        gender:
+          currentProfile.gender,
+        birthday:
+          currentProfile.birthday,
+        university:
+          currentProfile.university,
+        facultyDepartment:
+          currentProfile.facultyDepartment,
+        grade:
+          currentProfile.grade,
+        introduction:
+          currentProfile.introduction,
+      };
+
+      saveStoredUser(
+        syncedUser,
+      );
+
+      return syncedUser;
+    },
+  );
+}
   };
 
   void loadAdminMembers();
@@ -1048,74 +1094,186 @@ const relinquishAdminRole = async () => {
   setIsRelinquishConfirmOpen(false);
 };
 
-  const saveProfile = () => {
-    if (!loggedInUser) {
-      return;
-    }
+  const saveProfile = async () => {
+  if (!loggedInUser) {
+    return;
+  }
 
-    if (!profileDraft.name.trim()) {
-      alert("名前を入力してください。");
-      return;
-    }
+  if (!profileDraft.name.trim()) {
+    alert("名前を入力してください。");
+    return;
+  }
 
-    if (!profileDraft.gender) {
-      alert("性別を選択してください。");
-      return;
-    }
+  if (!profileDraft.gender) {
+    alert("性別を選択してください。");
+    return;
+  }
 
-    if (!profileDraft.birthday) {
-      alert("誕生日を入力してください。");
-      return;
-    }
+  if (!profileDraft.birthday) {
+    alert("誕生日を入力してください。");
+    return;
+  }
 
-    const birthdayDate = new Date(
-      `${profileDraft.birthday}T00:00:00`,
+  const birthdayDate = new Date(
+    `${profileDraft.birthday}T00:00:00`,
+  );
+
+  if (birthdayDate > new Date()) {
+    alert("正しい誕生日を入力してください。");
+    return;
+  }
+
+  if (!profileDraft.university.trim()) {
+    alert("大学名を入力してください。");
+    return;
+  }
+
+  if (
+    !profileDraft.facultyDepartment.trim()
+  ) {
+    alert("学部・学科を入力してください。");
+    return;
+  }
+
+  if (!profileDraft.grade) {
+    alert("学年を選択してください。");
+    return;
+  }
+
+  if (!currentAuthUserId) {
+    alert(
+      "ログインユーザーを確認できませんでした。",
     );
+    return;
+  }
 
-    if (birthdayDate > new Date()) {
-      alert("正しい誕生日を入力してください。");
-      return;
-    }
-
-    if (!profileDraft.university.trim()) {
-      alert("大学名を入力してください。");
-      return;
-    }
-
-    if (
-      !profileDraft.facultyDepartment.trim()
-    ) {
-      alert("学部・学科を入力してください。");
-      return;
-    }
-
-    if (!profileDraft.grade) {
-      alert("学年を選択してください。");
-      return;
-    }
-
-    const updatedUser: AppUser = {
-      ...loggedInUser,
-      name: profileDraft.name.trim(),
-      gender:
-        profileDraft.gender as Gender,
-      birthday: profileDraft.birthday,
-      university:
-        profileDraft.university.trim(),
-      facultyDepartment:
-        profileDraft.facultyDepartment.trim(),
-      grade: profileDraft.grade,
-      introduction:
-        profileDraft.introduction.trim(),
-    };
-
-    saveStoredUser(updatedUser);
-    setLoggedInUser(updatedUser);
-
-    setSuccessMessage(
-      "プロフィールを保存しました",
-    );
+  const normalizedProfile = {
+    name: profileDraft.name.trim(),
+    gender:
+      profileDraft.gender as Gender,
+    birthday:
+      profileDraft.birthday,
+    university:
+      profileDraft.university.trim(),
+    facultyDepartment:
+      profileDraft.facultyDepartment.trim(),
+    grade:
+      profileDraft.grade,
+    introduction:
+      profileDraft.introduction.trim(),
   };
+
+  const {
+    data: updatedProfile,
+    error: updateError,
+  } = await supabase
+    .from("profiles")
+    .update({
+      name: normalizedProfile.name,
+      gender:
+        normalizedProfile.gender,
+      birthday:
+        normalizedProfile.birthday,
+      university:
+        normalizedProfile.university,
+      department:
+        normalizedProfile.facultyDepartment,
+      grade:
+        normalizedProfile.grade,
+      introduction:
+        normalizedProfile.introduction,
+    })
+    .eq("id", currentAuthUserId)
+    .select("id")
+    .single();
+
+  if (
+    updateError ||
+    !updatedProfile
+  ) {
+    console.error(
+      "プロフィール更新エラー:",
+      updateError,
+    );
+
+    alert(
+      "プロフィールを保存できませんでした。",
+    );
+    return;
+  }
+
+  const updatedUser: AppUser = {
+    ...loggedInUser,
+    ...normalizedProfile,
+  };
+
+  saveStoredUser(updatedUser);
+  setLoggedInUser(updatedUser);
+  setProfileDraft(
+    normalizedProfile,
+  );
+
+  setAdminMembers(
+    (currentMembers) =>
+      currentMembers.map((member) =>
+        member.userId ===
+          currentAuthUserId
+          ? {
+            ...member,
+            name:
+              normalizedProfile.name,
+            gender:
+              normalizedProfile.gender,
+            birthday:
+              normalizedProfile.birthday,
+            university:
+              normalizedProfile.university,
+            facultyDepartment:
+              normalizedProfile.facultyDepartment,
+            grade:
+              normalizedProfile.grade,
+            introduction:
+              normalizedProfile.introduction,
+          }
+          : member,
+      ),
+  );
+
+  setAttendanceRecords(
+    (currentRecords) =>
+      Object.fromEntries(
+        Object.entries(
+          currentRecords,
+        ).map(
+          ([
+            scheduleId,
+            records,
+          ]) => [
+            Number(scheduleId),
+            records.map((record) =>
+              record.memberId ===
+                currentAuthUserId
+                ? {
+                  ...record,
+                  name:
+                    normalizedProfile.name,
+                  gender:
+                    normalizedProfile.gender,
+                }
+                : record,
+            ),
+          ],
+        ),
+      ) as Record<
+        number,
+        AttendanceRecord[]
+      >,
+  );
+
+  setSuccessMessage(
+    "プロフィールを保存しました",
+  );
+};
 
   const calendarDays = useMemo(() => {
     const year = calendarMonth.getFullYear();
