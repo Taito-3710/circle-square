@@ -99,23 +99,35 @@ type AdminMember = {
   role: MemberRole;
 };
 
+type AttendanceAnswerStatus = Exclude<
+  AttendanceStatus,
+  "未回答"
+>;
+
+type AttendanceDatabaseRow = {
+  schedule_id: number | string;
+  user_id: string;
+  status: AttendanceAnswerStatus;
+  comment: string | null;
+};
+
 type AttendanceRecord = {
-  memberId: number;
+  memberId: string;
   name: string;
+  gender: Gender;
   status: AttendanceStatus;
   comment: string;
 };
 
 const initialSchedules: Schedule[] = [];
 
-const members: Member[] = [];
-
 function createDefaultAttendanceRecords(
-  memberList: Member[] = members,
+  memberList: AdminMember[],
 ): AttendanceRecord[] {
   return memberList.map((member) => ({
-    memberId: member.id,
+    memberId: member.userId,
     name: member.name,
+    gender: member.gender,
     status: "未回答",
     comment: "",
   }));
@@ -395,26 +407,6 @@ const adminCandidates = adminMembers.filter(
   (member) => member.role === "member",
 );
 
-  const displayMembers = useMemo(
-    () => [
-      currentMember,
-      ...members.filter(
-        (member) =>
-          member.id !== currentMember.id,
-      ),
-    ],
-    [
-      currentMember.name,
-      currentMember.gender,
-      currentMember.birthday,
-      currentMember.university,
-      currentMember.facultyDepartment,
-      currentMember.grade,
-      currentMember.introduction,
-      currentMember.role,
-    ],
-  );
-
   const [schedules, setSchedules] =
     useState<Schedule[]>(initialSchedules);
 
@@ -547,37 +539,6 @@ const adminCandidates = adminMembers.filter(
       introduction:
         loggedInUser.introduction ?? "",
     });
-
-    setAttendanceRecords(
-      (currentRecords) => {
-        const updatedEntries = Object.entries(
-          currentRecords,
-        ).map(([scheduleId, records]) => {
-          const updatedRecords = records.map(
-            (record) =>
-              record.memberId ===
-                currentMember.id
-                ? {
-                  ...record,
-                  name: loggedInUser.name,
-                }
-                : record,
-          );
-
-          return [
-            Number(scheduleId),
-            updatedRecords,
-          ] as const;
-        });
-
-        return Object.fromEntries(
-          updatedEntries,
-        ) as Record<
-          number,
-          AttendanceRecord[]
-        >;
-      },
-    );
   }, [loggedInUser]);
 
   const [selectedAttendance, setSelectedAttendance] =
@@ -722,6 +683,150 @@ const adminCandidates = adminMembers.filter(
 }, [
   isAuthenticated,
   activeGroup?.id,
+]);
+
+useEffect(() => {
+  let isCancelled = false;
+
+  const loadAttendanceRecords = async () => {
+    if (
+      !isAuthenticated ||
+      !activeGroup?.id ||
+      schedules.length === 0 ||
+      adminMembers.length === 0
+    ) {
+      setAttendanceRecords({});
+      return;
+    }
+
+    const scheduleIds = schedules.map(
+      (schedule) => schedule.id,
+    );
+
+    const { data, error } = await supabase
+      .from("attendance_records")
+      .select(`
+        schedule_id,
+        user_id,
+        status,
+        comment
+      `)
+      .in("schedule_id", scheduleIds);
+
+    if (error) {
+      console.error(
+        "出欠読み込みエラー:",
+        error,
+      );
+
+      if (!isCancelled) {
+        alert(
+          "出欠情報を読み込めませんでした。",
+        );
+      }
+
+      return;
+    }
+
+    if (isCancelled) {
+      return;
+    }
+
+    const rows =
+      (data ?? []) as AttendanceDatabaseRow[];
+
+    const loadedRecords =
+      Object.fromEntries(
+        schedules.map((schedule) => {
+          const answersByUserId = new Map(
+            rows
+              .filter(
+                (row) =>
+                  Number(row.schedule_id) ===
+                  schedule.id,
+              )
+              .map((row) => [
+                row.user_id,
+                row,
+              ]),
+          );
+
+          const records =
+            createDefaultAttendanceRecords(
+              adminMembers,
+            ).map((record) => {
+              const answer =
+                answersByUserId.get(
+                  record.memberId,
+                );
+
+              if (!answer) {
+                return record;
+              }
+
+              return {
+                ...record,
+                status: answer.status,
+                comment:
+                  answer.comment ?? "",
+              };
+            });
+
+          return [
+            schedule.id,
+            records,
+          ] as const;
+        }),
+      ) as Record<
+        number,
+        AttendanceRecord[]
+      >;
+
+    setAttendanceRecords(
+      loadedRecords,
+    );
+  };
+
+  void loadAttendanceRecords();
+
+  return () => {
+    isCancelled = true;
+  };
+}, [
+  isAuthenticated,
+  activeGroup?.id,
+  schedules,
+  adminMembers,
+]);
+
+useEffect(() => {
+  if (
+    !selectedSchedule ||
+    !currentAuthUserId
+  ) {
+    return;
+  }
+
+  const myRecord =
+    attendanceRecords[
+      selectedSchedule.id
+    ]?.find(
+      (record) =>
+        record.memberId ===
+        currentAuthUserId,
+    );
+
+  setSelectedAttendance(
+    myRecord?.status ?? "未回答",
+  );
+
+  setSelectedComment(
+    myRecord?.comment ?? "",
+  );
+}, [
+  selectedSchedule,
+  currentAuthUserId,
+  attendanceRecords,
 ]);
 
   const completeOnboarding = (
@@ -1065,11 +1170,11 @@ const relinquishAdminRole = async () => {
     );
 
   const selectedScheduleRecords = selectedSchedule
-    ? attendanceRecords[selectedSchedule.id] ??
-    createDefaultAttendanceRecords(
-      displayMembers,
-    )
-    : [];
+  ? attendanceRecords[selectedSchedule.id] ??
+  createDefaultAttendanceRecords(
+    adminMembers,
+  )
+  : [];
 
   const monthTitle = new Intl.DateTimeFormat("ja-JP", {
     year: "numeric",
@@ -1077,11 +1182,11 @@ const relinquishAdminRole = async () => {
   }).format(calendarMonth);
 
   const getMyAttendance = (scheduleId: number) => {
-    return attendanceRecords[scheduleId]?.find(
-      (record) =>
-        record.memberId === currentMember.id,
-    );
-  };
+  return attendanceRecords[scheduleId]?.find(
+    (record) =>
+      record.memberId === currentAuthUserId,
+  );
+};
 
   const getMyStatus = (
     scheduleId: number,
@@ -1203,8 +1308,8 @@ const relinquishAdminRole = async () => {
       ...currentRecords,
       [newSchedule.id]:
         createDefaultAttendanceRecords(
-          displayMembers,
-        ),
+  adminMembers,
+),
     }),
   );
 
@@ -1461,109 +1566,188 @@ const relinquishAdminRole = async () => {
   );
 };
 
-  const openScheduleDetail = (schedule: Schedule) => {
-    const scheduleRecords =
-      attendanceRecords[schedule.id] ??
-      createDefaultAttendanceRecords(
-        displayMembers,
-      );
-
-    const myRecord = scheduleRecords.find(
+  const openScheduleDetail = (
+  schedule: Schedule,
+) => {
+  const myRecord =
+    attendanceRecords[
+      schedule.id
+    ]?.find(
       (record) =>
-        record.memberId === currentMember.id,
+        record.memberId ===
+        currentAuthUserId,
     );
 
-    if (!attendanceRecords[schedule.id]) {
-      setAttendanceRecords((currentRecords) => ({
-        ...currentRecords,
-        [schedule.id]: scheduleRecords,
-      }));
-    }
+  setSelectedSchedule(schedule);
 
-    setSelectedSchedule(schedule);
-    setSelectedAttendance(
-      myRecord?.status ?? "未回答",
-    );
-    setSelectedComment(myRecord?.comment ?? "");
+  setSelectedAttendance(
+    myRecord?.status ?? "未回答",
+  );
 
-    window.scrollTo({
-      top: 0,
-      behavior: "smooth",
-    });
-  };
+  setSelectedComment(
+    myRecord?.comment ?? "",
+  );
+
+  window.scrollTo({
+    top: 0,
+    behavior: "smooth",
+  });
+};
 
   const closeScheduleDetail = () => {
     setSelectedSchedule(null);
   };
 
-  const saveAttendance = () => {
-    if (!selectedSchedule) {
-      return;
-    }
+  const saveAttendance = async () => {
+  if (!selectedSchedule) {
+    return;
+  }
 
-    if (
-      !isAttendancePeriodOpen(
-        selectedSchedule,
-        Date.now(),
-      )
-    ) {
-      alert(
-        "現在は出欠回答期間外です。",
-      );
-      return;
-    }
+  if (
+    !isAttendancePeriodOpen(
+      selectedSchedule,
+      Date.now(),
+    )
+  ) {
+    alert(
+      "現在は出欠回答期間外です。",
+    );
+    return;
+  }
 
-    if (selectedAttendance === "未回答") {
-      alert(
-        "出席・欠席・未定のいずれかを選択してください。",
-      );
-      return;
-    }
+  if (
+    selectedAttendance === "未回答"
+  ) {
+    alert(
+      "出席・欠席・未定のいずれかを選択してください。",
+    );
+    return;
+  }
 
-    setAttendanceRecords((currentRecords) => {
+  if (!currentAuthUserId) {
+    alert(
+      "ログインユーザーを確認できませんでした。",
+    );
+    return;
+  }
+
+  const trimmedComment =
+    selectedComment.trim();
+
+  const { error } = await supabase
+    .from("attendance_records")
+    .upsert(
+      {
+        schedule_id:
+          selectedSchedule.id,
+
+        user_id:
+          currentAuthUserId,
+
+        status:
+          selectedAttendance,
+
+        comment:
+          trimmedComment,
+      },
+      {
+        onConflict:
+          "schedule_id,user_id",
+      },
+    );
+
+  if (error) {
+    console.error(
+      "出欠保存エラー:",
+      error,
+    );
+
+    alert(
+      "出欠回答を保存できませんでした。",
+    );
+    return;
+  }
+
+  const currentProfile =
+    adminMembers.find(
+      (member) =>
+        member.userId ===
+        currentAuthUserId,
+    );
+
+  const newRecord: AttendanceRecord = {
+    memberId:
+      currentAuthUserId,
+
+    name:
+      currentProfile?.name ??
+      loggedInUser?.name ??
+      "",
+
+    gender:
+      currentProfile?.gender ??
+      loggedInUser?.gender ??
+      "male",
+
+    status:
+      selectedAttendance,
+
+    comment:
+      trimmedComment,
+  };
+
+  setAttendanceRecords(
+    (currentRecords) => {
       const scheduleRecords =
-        currentRecords[selectedSchedule.id] ??
+        currentRecords[
+          selectedSchedule.id
+        ] ??
         createDefaultAttendanceRecords(
-          displayMembers,
+          adminMembers,
         );
 
-      const newRecord: AttendanceRecord = {
-        memberId: currentMember.id,
-        name: currentMember.name,
-        status: selectedAttendance,
-        comment: selectedComment.trim(),
-      };
+      const recordExists =
+        scheduleRecords.some(
+          (record) =>
+            record.memberId ===
+            currentAuthUserId,
+        );
 
-      const recordExists = scheduleRecords.some(
-        (record) =>
-          record.memberId === currentMember.id,
-      );
-
-      const updatedRecords = recordExists
-        ? scheduleRecords.map((record) =>
-          record.memberId === currentMember.id
-            ? newRecord
-            : record,
-        )
-        : [...scheduleRecords, newRecord];
+      const updatedRecords =
+        recordExists
+          ? scheduleRecords.map(
+            (record) =>
+              record.memberId ===
+                currentAuthUserId
+                ? newRecord
+                : record,
+          )
+          : [
+            ...scheduleRecords,
+            newRecord,
+          ];
 
       return {
         ...currentRecords,
-        [selectedSchedule.id]: updatedRecords,
+        [selectedSchedule.id]:
+          updatedRecords,
       };
-    });
+    },
+  );
 
-    setSelectedSchedule(null);
-    setIsScheduleFormOpen(false);
-    setSelectedMenu("予定");
+  setSelectedSchedule(null);
+  setIsScheduleFormOpen(false);
+  setSelectedMenu("予定");
 
-    window.scrollTo({
-      top: 0,
-      behavior: "smooth",
-    });
+  window.scrollTo({
+    top: 0,
+    behavior: "smooth",
+  });
 
-    setSuccessMessage("回答を保存しました");
-  };
+  setSuccessMessage(
+    "回答を保存しました",
+  );
+};
 
   const changeMenu = (menu: MenuName) => {
     setSelectedSchedule(null);
@@ -1908,33 +2092,28 @@ const relinquishAdminRole = async () => {
                     {selectedScheduleRecords.map(
                       (record) => (
                         <tr
-                          key={record.memberId}
-                          className={
-                            record.memberId ===
-                              currentMember.id
-                              ? "current-member-row"
-                              : ""
-                          }
-                        >
-                          <td>
+  key={record.memberId}
+  className={
+    record.memberId ===
+      currentAuthUserId
+      ? "current-member-row"
+      : ""
+  }
+>
+  <td>
+    <strong
+      className={`gender-name gender-${record.gender}`}
+    >
+      {record.name}
+    </strong>
 
-                            <strong
-                              className={`gender-name gender-${displayMembers.find(
-                                (member) =>
-                                  member.id === record.memberId,
-                              )?.gender ?? "male"
-                                }`}
-                            >
-                              {record.name}
-                            </strong>
-
-                            {record.memberId ===
-                              currentMember.id && (
-                                <span className="my-label">
-                                  自分
-                                </span>
-                              )}
-                          </td>
+    {record.memberId ===
+      currentAuthUserId && (
+        <span className="my-label">
+          自分
+        </span>
+      )}
+  </td>
 
                           <td>
                             <span
