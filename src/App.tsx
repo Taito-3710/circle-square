@@ -7,7 +7,6 @@ import OnboardingFlow, {
   type AppUser,
   type Gender,
   type GroupRole,
-  isStoredLoggedIn,
   loadStoredGroups,
   loadStoredUser,
   saveStoredGroups,
@@ -25,6 +24,11 @@ type MenuName =
   | "カレンダー"
   | "メンバー"
   | "マイページ";
+
+type ScheduleFilter =
+  | "すべて"
+  | "出席予定"
+  | "未回答";
 
 type AttendanceStatus =
   | "出席"
@@ -294,11 +298,14 @@ function App() {
       loadStoredUser(),
     );
 
-  const [isAuthenticated, setIsAuthenticated] =
-    useState(() => isStoredLoggedIn());
+    const [isAuthenticated, setIsAuthenticated] =
+    useState(false);
 
   const [isOnboardingOpen, setIsOnboardingOpen] =
-    useState(() => !isStoredLoggedIn());
+    useState(false);
+
+  const [isAuthLoading, setIsAuthLoading] =
+    useState(true);
 
   const [onboardingMode, setOnboardingMode] =
     useState<"first-login" | "group-only">(
@@ -345,6 +352,77 @@ const [
 
 const [adminActionError, setAdminActionError] =
   useState("");
+
+  useEffect(() => {
+    let isCancelled = false;
+
+    const applyLoggedOutState = () => {
+      setStoredLoginState(false);
+      setIsAuthenticated(false);
+      setIsOnboardingOpen(true);
+      setOnboardingMode("first-login");
+      setOnboardingRole(undefined);
+    };
+
+    const checkInitialSession = async () => {
+      const {
+        data: { session },
+        error,
+      } = await supabase.auth.getSession();
+
+      if (isCancelled) {
+        return;
+      }
+
+      if (error) {
+        console.error(
+          "セッション確認エラー:",
+          error,
+        );
+
+        applyLoggedOutState();
+        setIsAuthLoading(false);
+        return;
+      }
+
+      const hasSession = session !== null;
+
+      setStoredLoginState(hasSession);
+      setIsAuthenticated(hasSession);
+      setIsOnboardingOpen(!hasSession);
+      setIsAuthLoading(false);
+    };
+
+    void checkInitialSession();
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange(
+      (event, session) => {
+        if (isCancelled) {
+          return;
+        }
+
+        if (
+          event === "SIGNED_OUT" ||
+          session === null
+        ) {
+          applyLoggedOutState();
+          setIsAuthLoading(false);
+          return;
+        }
+
+        setStoredLoginState(true);
+        setIsAuthenticated(true);
+        setIsAuthLoading(false);
+      },
+    );
+
+    return () => {
+      isCancelled = true;
+      subscription.unsubscribe();
+    };
+  }, []);
 
   const [profileDraft, setProfileDraft] =
     useState({
@@ -486,6 +564,9 @@ const adminCandidates = adminMembers.filter(
 
   const [selectedMenu, setSelectedMenu] =
     useState<MenuName>("予定");
+
+  const [scheduleFilter, setScheduleFilter] =
+    useState<ScheduleFilter>("すべて");
 
   const [calendarMonth, setCalendarMonth] = useState(
     () => {
@@ -1372,6 +1453,53 @@ const relinquishAdminRole = async () => {
     );
   };
 
+  const attendingScheduleCount =
+  visibleSchedules.filter(
+    (schedule) =>
+      getMyStatus(schedule.id) === "出席",
+  ).length;
+
+const unansweredScheduleCount =
+  visibleSchedules.filter(
+    (schedule) =>
+      getMyStatus(schedule.id) === "未回答",
+  ).length;
+
+const scheduleFilterOptions: {
+  label: ScheduleFilter;
+  count: number;
+}[] = [
+  {
+    label: "すべて",
+    count: visibleSchedules.length,
+  },
+  {
+    label: "出席予定",
+    count: attendingScheduleCount,
+  },
+  {
+    label: "未回答",
+    count: unansweredScheduleCount,
+  },
+];
+
+const filteredVisibleSchedules =
+  visibleSchedules.filter((schedule) => {
+    const myStatus = getMyStatus(
+      schedule.id,
+    );
+
+    if (scheduleFilter === "出席予定") {
+      return myStatus === "出席";
+    }
+
+    if (scheduleFilter === "未回答") {
+      return myStatus === "未回答";
+    }
+
+    return true;
+  });
+
   const moveMonth = (amount: number) => {
     const newMonth = new Date(
       calendarMonth.getFullYear(),
@@ -1503,6 +1631,7 @@ const relinquishAdminRole = async () => {
 
   setSelectedDate(newSchedule.date);
   setSelectedMenu("予定");
+  setScheduleFilter("すべて");
   setSelectedSchedule(null);
   setIsScheduleFormOpen(false);
 
@@ -1950,6 +2079,16 @@ const relinquishAdminRole = async () => {
       (record) => record.status === "未定",
     ).length;
 
+    if (isAuthLoading) {
+    return (
+      <div className="app">
+        <main className="main">
+          <p>ログイン状態を確認しています...</p>
+        </main>
+      </div>
+    );
+  }
+
   if (
     !isAuthenticated ||
     isOnboardingOpen
@@ -2317,56 +2456,127 @@ const relinquishAdminRole = async () => {
         ) : (
           <>
             {selectedMenu === "予定" && (
-              <section>
-                <h2>今後の予定</h2>
+  <section>
+    <div className="schedule-list-heading">
+      <h2>今後の予定</h2>
 
-                {visibleSchedules.map((schedule) => (
-                  <button
-                    type="button"
-                    className="schedule-card schedule-card-button"
-                    key={schedule.id}
-                    onClick={() =>
-                      openScheduleDetail(schedule)
-                    }
-                  >
-                    <div className="schedule-card-header">
-                      <div>
-                        <p className="date">
-                          {formatScheduleDate(
-                            schedule.date,
-                          )}
-                        </p>
+      <span className="schedule-list-count">
+        {filteredVisibleSchedules.length}件
+      </span>
+    </div>
 
-                        <h3>{schedule.title}</h3>
-                      </div>
+    <div
+      className="schedule-filter"
+      role="group"
+      aria-label="予定の絞り込み"
+    >
+      {scheduleFilterOptions.map(
+        (filterOption) => (
+          <button
+            type="button"
+            key={filterOption.label}
+            className={`schedule-filter-button ${
+              scheduleFilter ===
+              filterOption.label
+                ? "active"
+                : ""
+            }`}
+            aria-pressed={
+              scheduleFilter ===
+              filterOption.label
+            }
+            onClick={() =>
+              setScheduleFilter(
+                filterOption.label,
+              )
+            }
+          >
+            <span className="schedule-filter-label">
+              {filterOption.label}
+            </span>
 
-                      <span
-                        className={`answer-badge answer-${getMyStatus(
-                          schedule.id,
-                        )}`}
-                      >
-                        {getMyStatus(schedule.id)}
-                      </span>
-                    </div>
+            <span className="schedule-filter-count">
+              {filterOption.count}
+            </span>
+          </button>
+        ),
+      )}
+    </div>
 
-                    <p>
-                      🕒 {schedule.startTime}〜
-                      {schedule.endTime}
-                    </p>
+    {filteredVisibleSchedules.length > 0 ? (
+      filteredVisibleSchedules.map(
+        (schedule) => (
+          <button
+            type="button"
+            className="schedule-card schedule-card-button"
+            key={schedule.id}
+            onClick={() =>
+              openScheduleDetail(schedule)
+            }
+          >
+            <div className="schedule-card-header">
+              <div>
+                <p className="date">
+                  {formatScheduleDate(
+                    schedule.date,
+                  )}
+                </p>
 
-                    <p>📍 {schedule.location}</p>
+                <h3>{schedule.title}</h3>
+              </div>
 
-                    <p className="deadline">
-                      回答期限：
-                      {formatDateTime(
-                        schedule.responseDeadline,
-                      )}
-                    </p>
+              <span
+                className={`answer-badge answer-${getMyStatus(
+                  schedule.id,
+                )}`}
+              >
+                {getMyStatus(schedule.id)}
+              </span>
+            </div>
 
-                  </button>
-                ))}
-              </section>
-            )}
+            <p>
+              🕒 {schedule.startTime}〜
+              {schedule.endTime}
+            </p>
+
+            <p>
+              📍 {schedule.location}
+            </p>
+
+            <p className="deadline">
+              回答期限：
+              {formatDateTime(
+                schedule.responseDeadline,
+              )}
+            </p>
+          </button>
+        ),
+      )
+    ) : (
+      <div className="schedule-filter-empty">
+        <span aria-hidden="true">
+          📭
+        </span>
+
+        <h3>
+          {scheduleFilter === "出席予定"
+            ? "出席予定はありません"
+            : scheduleFilter === "未回答"
+              ? "未回答の予定はありません"
+              : "今後の予定はありません"}
+        </h3>
+
+        <p>
+          {scheduleFilter === "出席予定"
+            ? "出席と回答した予定がここに表示されます。"
+            : scheduleFilter === "未回答"
+              ? "現在、未回答の予定はありません。"
+              : "新しい予定が公開されるとここに表示されます。"}
+        </p>
+      </div>
+    )}
+  </section>
+)}
 
             {selectedMenu === "カレンダー" && (
               <section>

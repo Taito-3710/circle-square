@@ -1626,3 +1626,185 @@ textarea.schedule-form-input {
   color: #fca5a5;
   cursor: not-allowed;
 }
+
+/* ========================================
+   予定一覧・絞り込み
+======================================== */
+
+.schedule-list-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.schedule-list-heading h2 {
+  min-width: 0;
+  margin: 0;
+}
+
+.schedule-list-count {
+  flex-shrink: 0;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: #f1f3f7;
+  color: #667085;
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.schedule-filter {
+  display: grid;
+  grid-template-columns:
+    repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  margin-bottom: 18px;
+}
+
+.schedule-filter-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+
+  min-width: 0;
+  min-height: 46px;
+  padding: 8px 5px;
+
+  border: 1px solid #d8dee9;
+  border-radius: 12px;
+  background: #ffffff;
+
+  color: #667085;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    color 0.2s ease,
+    transform 0.1s ease;
+}
+
+.schedule-filter-button:active {
+  transform: scale(0.97);
+}
+
+.schedule-filter-button.active {
+  border-color: #2f7668;
+  background: #e5f2ef;
+  color: #245f53;
+}
+
+.schedule-filter-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.schedule-filter-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+
+  flex-shrink: 0;
+  min-width: 21px;
+  height: 21px;
+  padding: 0 5px;
+
+  border-radius: 999px;
+  background: #f1f3f7;
+
+  color: inherit;
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.schedule-filter-button.active
+.schedule-filter-count {
+  background: #ffffff;
+}
+
+.schedule-filter-empty {
+  padding: 38px 20px;
+  border: 1px solid #e3e7ee;
+  border-radius: 18px;
+  background: #ffffff;
+  text-align: center;
+}
+
+.schedule-filter-empty > span {
+  display: block;
+  margin-bottom: 10px;
+  font-size: 2rem;
+}
+
+.schedule-filter-empty h3 {
+  margin: 0 0 8px;
+  color: #344054;
+  font-size: 1rem;
+}
+
+.schedule-filter-empty p {
+  margin: 0;
+  color: #667085;
+  font-size: 0.84rem;
+  line-height: 1.6;
+}
+
+
+/* ========================================
+   幅が狭いスマホ
+======================================== */
+
+@media (max-width: 380px) {
+  .schedule-filter {
+    gap: 5px;
+  }
+
+  .schedule-filter-button {
+    min-height: 44px;
+    padding: 7px 3px;
+    border-radius: 10px;
+    font-size: 0.7rem;
+  }
+
+  .schedule-filter-count {
+    min-width: 19px;
+    height: 19px;
+    padding: 0 4px;
+    font-size: 0.62rem;
+  }
+
+  .schedule-list-count {
+    padding: 4px 8px;
+    font-size: 0.72rem;
+  }
+}
+
+
+/* ========================================
+   非常に幅が狭いスマホ
+======================================== */
+
+@media (max-width: 330px) {
+  .schedule-filter-button {
+    flex-direction: column;
+    gap: 2px;
+    min-height: 54px;
+  }
+
+  .schedule-filter-label {
+    max-width: 100%;
+  }
+}
