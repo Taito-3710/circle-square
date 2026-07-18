@@ -1853,3 +1853,23 @@ textarea.schedule-form-input {
     max-width: 100%;
   }
 }
+
+/* iPhoneの日付・時刻入力の縦位置を中央にする */
+
+.profile-form
+input[type="date"]::-webkit-date-and-time-value,
+input.schedule-form-input[
+  type="date"
+]::-webkit-date-and-time-value,
+input.schedule-form-input[
+  type="time"
+]::-webkit-date-and-time-value,
+input.schedule-form-input[
+  type="datetime-local"
+]::-webkit-date-and-time-value {
+  height: 1.5em;
+  min-height: 1.5em;
+  margin: 0;
+  padding: 0;
+  line-height: 1.5em;
+}
