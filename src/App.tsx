@@ -5,6 +5,7 @@ import {
 } from "react";
 import OnboardingFlow, {
   type AppUser,
+  type CircleGroup,
   type Gender,
   type GroupRole,
   loadStoredGroups,
@@ -353,7 +354,7 @@ const [
 const [adminActionError, setAdminActionError] =
   useState("");
 
-  useEffect(() => {
+    useEffect(() => {
     let isCancelled = false;
 
     const applyLoggedOutState = () => {
@@ -362,6 +363,193 @@ const [adminActionError, setAdminActionError] =
       setIsOnboardingOpen(true);
       setOnboardingMode("first-login");
       setOnboardingRole(undefined);
+    };
+
+    const restoreSessionUser = async (
+      userId: string,
+      userEmail: string,
+    ) => {
+      const {
+        data: profile,
+        error: profileError,
+      } = await supabase
+        .from("profiles")
+        .select(
+          `
+            name,
+            gender,
+            birthday,
+            university,
+            department,
+            grade,
+            generation,
+            address,
+            introduction
+          `,
+        )
+        .eq("id", userId)
+        .single();
+
+      if (
+        profileError ||
+        !profile
+      ) {
+        console.error(
+          "プロフィール復元エラー:",
+          profileError,
+        );
+
+        return false;
+      }
+
+      const {
+        data: membershipRows,
+        error: membershipsError,
+      } = await supabase
+        .from("group_members")
+        .select("group_id, role")
+        .eq("user_id", userId);
+
+      if (membershipsError) {
+        console.error(
+          "所属グループ復元エラー:",
+          membershipsError,
+        );
+
+        return false;
+      }
+
+      const memberships: AppUser["groups"] =
+        (membershipRows ?? []).map(
+          (row) => ({
+            groupId:
+              row.group_id,
+            role:
+              row.role as GroupRole,
+          }),
+        );
+
+      const groupIds =
+        memberships.map(
+          (membership) =>
+            membership.groupId,
+        );
+
+      let restoredGroups:
+        CircleGroup[] = [];
+
+      if (groupIds.length > 0) {
+        const {
+          data: groupRows,
+          error: groupsError,
+        } = await supabase
+          .from("groups")
+          .select(
+            `
+              id,
+              name,
+              description,
+              invite_code,
+              created_at
+            `,
+          )
+          .in("id", groupIds);
+
+        if (groupsError) {
+          console.error(
+            "グループ情報復元エラー:",
+            groupsError,
+          );
+
+          return false;
+        }
+
+        restoredGroups =
+          (groupRows ?? []).map(
+            (group) => ({
+              id:
+                group.id,
+              name:
+                group.name,
+              description:
+                group.description ?? "",
+              inviteCode:
+                group.invite_code ?? "",
+              createdAt:
+                group.created_at,
+            }),
+          );
+      }
+
+      const previousUser =
+        loadStoredUser();
+
+      const canReuseActiveGroup =
+        previousUser?.email
+          .toLowerCase() ===
+          userEmail.toLowerCase() &&
+        memberships.some(
+          (membership) =>
+            membership.groupId ===
+            previousUser.activeGroupId,
+        );
+
+      const activeGroupId =
+        canReuseActiveGroup
+          ? previousUser?.activeGroupId ??
+            ""
+          : memberships[0]?.groupId ??
+            "";
+
+      const restoredUser: AppUser = {
+        name:
+          profile.name ?? "",
+        email:
+          userEmail,
+        gender:
+          profile.gender as Gender,
+        birthday:
+          profile.birthday ?? "",
+        university:
+          profile.university ?? "",
+        facultyDepartment:
+          profile.department ?? "",
+        grade:
+          profile.grade ?? "",
+        generation:
+          String(
+            profile.generation ?? "",
+          ),
+        address:
+          profile.address ?? "",
+        introduction:
+          profile.introduction ?? "",
+        groups:
+          memberships,
+        activeGroupId,
+      };
+
+      if (isCancelled) {
+        return false;
+      }
+
+      saveStoredGroups(
+        restoredGroups,
+      );
+
+      saveStoredUser(
+        restoredUser,
+      );
+
+      setLoggedInUser(
+        restoredUser,
+      );
+
+      setCurrentAuthUserId(
+        userId,
+      );
+
+      return true;
     };
 
     const checkInitialSession = async () => {
@@ -385,11 +573,32 @@ const [adminActionError, setAdminActionError] =
         return;
       }
 
-      const hasSession = session !== null;
+      if (!session) {
+        applyLoggedOutState();
+        setIsAuthLoading(false);
+        return;
+      }
 
-      setStoredLoginState(hasSession);
-      setIsAuthenticated(hasSession);
-      setIsOnboardingOpen(!hasSession);
+      const restored =
+        await restoreSessionUser(
+          session.user.id,
+          session.user.email ?? "",
+        );
+
+      if (isCancelled) {
+        return;
+      }
+
+      if (!restored) {
+        setIsAuthenticated(false);
+        setIsOnboardingOpen(true);
+        setIsAuthLoading(false);
+        return;
+      }
+
+      setStoredLoginState(true);
+      setIsAuthenticated(true);
+      setIsOnboardingOpen(false);
       setIsAuthLoading(false);
     };
 
@@ -409,12 +618,7 @@ const [adminActionError, setAdminActionError] =
         ) {
           applyLoggedOutState();
           setIsAuthLoading(false);
-          return;
         }
-
-        setStoredLoginState(true);
-        setIsAuthenticated(true);
-        setIsAuthLoading(false);
       },
     );
 
@@ -424,7 +628,7 @@ const [adminActionError, setAdminActionError] =
     };
   }, []);
 
-  const [profileDraft, setProfileDraft] =
+    const [profileDraft, setProfileDraft] =
     useState({
       name: loggedInUser?.name ?? "",
       gender:
@@ -438,6 +642,10 @@ const [adminActionError, setAdminActionError] =
         loggedInUser?.facultyDepartment ?? "",
       grade:
         loggedInUser?.grade ?? "",
+      generation:
+        loggedInUser?.generation ?? "",
+      address:
+        loggedInUser?.address ?? "",
       introduction:
         loggedInUser?.introduction ?? "",
     });
@@ -562,8 +770,30 @@ const adminCandidates = adminMembers.filter(
   const [isScheduleFormOpen, setIsScheduleFormOpen] =
     useState(false);
 
-  const [selectedMenu, setSelectedMenu] =
+    const [selectedMenu, setSelectedMenu] =
     useState<MenuName>("予定");
+
+  useEffect(() => {
+    if (
+      !isAuthenticated ||
+      !loggedInUser
+    ) {
+      return;
+    }
+
+    const needsProfileCompletion =
+      !loggedInUser.generation?.trim() ||
+      !loggedInUser.address?.trim();
+
+    if (needsProfileCompletion) {
+      setSelectedMenu(
+        "マイページ",
+      );
+    }
+  }, [
+    isAuthenticated,
+    loggedInUser,
+  ]);
 
   const [scheduleFilter, setScheduleFilter] =
     useState<ScheduleFilter>("すべて");
@@ -602,7 +832,7 @@ const adminCandidates = adminMembers.filter(
       initialAttendanceRecords,
     );
 
-  useEffect(() => {
+    useEffect(() => {
     if (!loggedInUser) {
       return;
     }
@@ -619,6 +849,10 @@ const adminCandidates = adminMembers.filter(
         loggedInUser.facultyDepartment ?? "",
       grade:
         loggedInUser.grade ?? "",
+      generation:
+        loggedInUser.generation ?? "",
+      address:
+        loggedInUser.address ?? "",
       introduction:
         loggedInUser.introduction ?? "",
     });
@@ -956,7 +1190,7 @@ useEffect(() => {
   attendanceRecords,
 ]);
 
-  const completeOnboarding = (
+    const completeOnboarding = (
     user: AppUser,
   ) => {
     saveStoredUser(user);
@@ -968,7 +1202,15 @@ useEffect(() => {
     setOnboardingMode("first-login");
     setOnboardingRole(undefined);
 
-    setSelectedMenu("予定");
+    const needsProfileCompletion =
+      !user.generation?.trim() ||
+      !user.address?.trim();
+
+    setSelectedMenu(
+      needsProfileCompletion
+        ? "マイページ"
+        : "予定",
+    );
 
     window.scrollTo({
       top: 0,
@@ -1234,8 +1476,36 @@ const relinquishAdminRole = async () => {
     return;
   }
 
-  if (!profileDraft.grade) {
+    if (!profileDraft.grade) {
     alert("学年を選択してください。");
+    return;
+  }
+
+  if (!profileDraft.generation.trim()) {
+    alert(
+      "何期生か入力してください。",
+    );
+    return;
+  }
+
+  if (
+    !/^\d+$/.test(
+      profileDraft.generation,
+    ) ||
+    Number(
+      profileDraft.generation,
+    ) < 1
+  ) {
+    alert(
+      "何期生かを数字で入力してください。",
+    );
+    return;
+  }
+
+  if (!profileDraft.address.trim()) {
+    alert(
+      "住所を入力してください。",
+    );
     return;
   }
 
@@ -1246,7 +1516,7 @@ const relinquishAdminRole = async () => {
     return;
   }
 
-  const normalizedProfile = {
+    const normalizedProfile = {
     name: profileDraft.name.trim(),
     gender:
       profileDraft.gender as Gender,
@@ -1258,6 +1528,10 @@ const relinquishAdminRole = async () => {
       profileDraft.facultyDepartment.trim(),
     grade:
       profileDraft.grade,
+    generation:
+      profileDraft.generation.trim(),
+    address:
+      profileDraft.address.trim(),
     introduction:
       profileDraft.introduction.trim(),
   };
@@ -1275,10 +1549,16 @@ const relinquishAdminRole = async () => {
         normalizedProfile.birthday,
       university:
         normalizedProfile.university,
-      department:
+            department:
         normalizedProfile.facultyDepartment,
       grade:
         normalizedProfile.grade,
+      generation:
+        Number(
+          normalizedProfile.generation,
+        ),
+      address:
+        normalizedProfile.address,
       introduction:
         normalizedProfile.introduction,
     })
@@ -3104,7 +3384,60 @@ const filteredVisibleSchedules =
                       <option value="その他">
                         その他
                       </option>
-                    </select>
+                                        </select>
+                  </label>
+
+                  <label>
+                    何期生
+
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      maxLength={3}
+                      value={
+                        profileDraft.generation
+                      }
+                      placeholder="例：14"
+                      onChange={(event) => {
+                        const numericValue =
+                          event.target.value
+                            .replace(
+                              /\D/g,
+                              "",
+                            )
+                            .slice(0, 3);
+
+                        setProfileDraft(
+                          (current) => ({
+                            ...current,
+                            generation:
+                              numericValue,
+                          }),
+                        );
+                      }}
+                    />
+                  </label>
+
+                  <label>
+                    住所
+
+                    <input
+                      type="text"
+                      value={
+                        profileDraft.address
+                      }
+                      placeholder="例：兵庫県神戸市"
+                      onChange={(event) =>
+                        setProfileDraft(
+                          (current) => ({
+                            ...current,
+                            address:
+                              event.target.value,
+                          }),
+                        )
+                      }
+                    />
                   </label>
 
                   <label>

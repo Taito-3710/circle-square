@@ -27,6 +27,8 @@ export type AppUser = {
   university: string;
   facultyDepartment: string;
   grade: string;
+  generation: string;
+  address: string;
   introduction: string;
   groups: GroupMembership[];
   activeGroupId: string;
@@ -175,7 +177,7 @@ function OnboardingFlow({
 }: OnboardingFlowProps) {
   const isGroupOnly = mode === "group-only";
 
-  const emptyUser: AppUser = {
+    const emptyUser: AppUser = {
     name: "",
     email: "",
     gender: "" as Gender,
@@ -183,6 +185,8 @@ function OnboardingFlow({
     university: "",
     facultyDepartment: "",
     grade: "",
+    generation: "",
+    address: "",
     introduction: "",
     groups: [],
     activeGroupId: "",
@@ -250,8 +254,16 @@ const [isSubmitting, setIsSubmitting] =
     baseUser.facultyDepartment ?? "",
   );
 
-  const [grade, setGrade] = useState(
+    const [grade, setGrade] = useState(
     baseUser.grade ?? "",
+  );
+
+  const [generation, setGeneration] = useState(
+    baseUser.generation ?? "",
+  );
+
+  const [address, setAddress] = useState(
+    baseUser.address ?? "",
   );
 
   const [introduction, setIntroduction] =
@@ -270,7 +282,7 @@ const [isSubmitting, setIsSubmitting] =
   const [searchMessage, setSearchMessage] =
     useState("");
 
-  const [
+    const [
     pendingGroupSelection,
     setPendingGroupSelection,
   ] = useState<GroupSelection | null>(null);
@@ -355,7 +367,7 @@ const [isSubmitting, setIsSubmitting] =
     error: profileError,
   } = await supabase
     .from("profiles")
-    .select(
+        .select(
       `
         name,
         gender,
@@ -363,9 +375,12 @@ const [isSubmitting, setIsSubmitting] =
         university,
         department,
         grade,
+        generation,
+        address,
         introduction
       `,
     )
+    
     .eq("id", authData.user.id)
     .single();
 
@@ -459,7 +474,7 @@ const canReuseActiveGroup =
       storedUser.activeGroupId,
   );
 
-const activeGroupId = canReuseActiveGroup
+ const activeGroupId = canReuseActiveGroup
   ? storedUser?.activeGroupId ?? ""
   : memberships[0]?.groupId ?? "";
 
@@ -472,19 +487,31 @@ const loggedInAppUser: AppUser = {
   facultyDepartment:
     profile.department,
   grade: profile.grade,
+  generation: String(
+    profile.generation ?? "",
+  ),
+  address:
+    profile.address ?? "",
   introduction:
     profile.introduction ?? "",
   groups: memberships,
   activeGroupId,
 };
 
-saveStoredGroups(supabaseGroups);
+saveStoredGroups(
+  supabaseGroups,
+);
 
-  saveStoredUser(loggedInAppUser);
-  setStoredLoginState(true);
-  setIsSubmitting(false);
+saveStoredUser(
+  loggedInAppUser,
+);
 
-  onComplete(loggedInAppUser);
+setStoredLoginState(true);
+setIsSubmitting(false);
+
+onComplete(
+  loggedInAppUser,
+);
 };
 
  const searchGroups = async () => {
@@ -862,12 +889,28 @@ saveStoredGroups(supabaseGroups);
       "学部・学科を入力してください。";
   }
 
-  if (!grade) {
+    if (!grade) {
     nextErrors.grade =
       "学年を選択してください。";
   }
 
-  setErrors(nextErrors);
+  if (!generation.trim()) {
+    nextErrors.generation =
+      "何期生か入力してください。";
+  } else if (
+    !/^\d+$/.test(generation) ||
+    Number(generation) < 1
+  ) {
+    nextErrors.generation =
+      "何期生かを数字で入力してください。";
+  }
+
+  if (!address.trim()) {
+    nextErrors.address =
+      "住所を入力してください。";
+  }
+
+    setErrors(nextErrors);
   setAuthError("");
 
   if (Object.keys(nextErrors).length > 0) {
@@ -912,7 +955,7 @@ saveStoredGroups(supabaseGroups);
   const { error: profileError } =
     await supabase
       .from("profiles")
-      .insert({
+            .insert({
         id: authData.user.id,
         name: name.trim(),
         gender: gender as Gender,
@@ -921,10 +964,14 @@ saveStoredGroups(supabaseGroups);
         department:
           facultyDepartment.trim(),
         grade,
+        generation:
+          Number(generation),
+        address:
+          address.trim(),
         introduction:
           introduction.trim(),
       });
-
+      
   if (profileError) {
     await supabase.auth.signOut();
 
@@ -944,7 +991,7 @@ saveStoredGroups(supabaseGroups);
     return;
   }
 
-  const userBeforeGroup: AppUser = {
+    const userBeforeGroup: AppUser = {
     ...baseUser,
     name: name.trim(),
     email: email.trim(),
@@ -954,6 +1001,9 @@ saveStoredGroups(supabaseGroups);
     facultyDepartment:
       facultyDepartment.trim(),
     grade,
+    generation,
+    address:
+      address.trim(),
     introduction:
       introduction.trim(),
   };
@@ -1766,9 +1816,69 @@ saveStoredGroups(supabaseGroups);
                 </option>
               </select>
 
-              {errors.grade && (
+                            {errors.grade && (
                 <small className="field-error">
                   {errors.grade}
+                </small>
+              )}
+            </label>
+
+            <label className="onboarding-field">
+              <span>何期生</span>
+
+              <input
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                maxLength={3}
+                value={generation}
+                placeholder="例：14"
+                className={
+                  errors.generation
+                    ? "has-error"
+                    : ""
+                }
+                onChange={(event) => {
+                  const numericValue =
+                    event.target.value
+                      .replace(/\D/g, "")
+                      .slice(0, 3);
+
+                  setGeneration(numericValue);
+                  clearError("generation");
+                }}
+              />
+
+              {errors.generation && (
+                <small className="field-error">
+                  {errors.generation}
+                </small>
+              )}
+            </label>
+
+            <label className="onboarding-field">
+              <span>住所</span>
+
+              <input
+                type="text"
+                value={address}
+                placeholder="例：兵庫県神戸市"
+                className={
+                  errors.address
+                    ? "has-error"
+                    : ""
+                }
+                onChange={(event) => {
+                  setAddress(
+                    event.target.value,
+                  );
+                  clearError("address");
+                }}
+              />
+
+              {errors.address && (
+                <small className="field-error">
+                  {errors.address}
                 </small>
               )}
             </label>
@@ -1808,6 +1918,7 @@ saveStoredGroups(supabaseGroups);
     ? "登録中..."
     : "設定を保存して始める"}
 </button>
+
           </section>
         )}
 
