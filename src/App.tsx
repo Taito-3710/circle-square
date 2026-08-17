@@ -328,6 +328,18 @@ function App() {
     setIsDeleteConfirmOpen,
   ] = useState(false);
 
+    const [
+    isDiscardConfirmOpen,
+    setIsDiscardConfirmOpen,
+  ] = useState(false);
+
+  const [
+    pendingDiscardAction,
+    setPendingDiscardAction,
+  ] = useState<(() => void) | null>(
+    null,
+  );
+
   const [adminMembers, setAdminMembers] =
   useState<AdminMember[]>([]);
 
@@ -2004,16 +2016,34 @@ const filteredVisibleSchedules =
   );
 };
 
-  const confirmDiscardChanges = (
+    const requestDiscardChanges = (
     hasChanges: boolean,
+    action: () => void,
   ) => {
     if (!hasChanges) {
-      return true;
+      action();
+      return;
     }
 
-    return window.confirm(
-      "内容が変更されていますがよろしいですか？",
+    setPendingDiscardAction(
+      () => action,
     );
+    setIsDiscardConfirmOpen(true);
+  };
+
+  const cancelDiscardChanges = () => {
+    setIsDiscardConfirmOpen(false);
+    setPendingDiscardAction(null);
+  };
+
+  const confirmDiscardChanges = () => {
+    const action =
+      pendingDiscardAction;
+
+    setIsDiscardConfirmOpen(false);
+    setPendingDiscardAction(null);
+
+    action?.();
   };
 
   const openScheduleEdit = (
@@ -2035,29 +2065,26 @@ const filteredVisibleSchedules =
   };
 
     const closeScheduleForm = () => {
-    if (
-      !confirmDiscardChanges(
-        isScheduleFormDirty,
-      )
-    ) {
-      return;
-    }
+    requestDiscardChanges(
+      isScheduleFormDirty,
+      () => {
+        setIsScheduleFormOpen(false);
+        setIsScheduleFormDirty(false);
 
-    setIsScheduleFormOpen(false);
-    setIsScheduleFormDirty(false);
+        if (editingSchedule) {
+          setSelectedSchedule(
+            editingSchedule,
+          );
+        }
 
-    if (editingSchedule) {
-      setSelectedSchedule(
-        editingSchedule,
-      );
-    }
+        setEditingSchedule(null);
 
-    setEditingSchedule(null);
-
-    window.scrollTo({
-      top: 0,
-      behavior: "smooth",
-    });
+        window.scrollTo({
+          top: 0,
+          behavior: "smooth",
+        });
+      },
+    );
   };
 
   const updateSchedule = async (
@@ -2282,16 +2309,13 @@ const filteredVisibleSchedules =
   });
 };
 
-    const closeScheduleDetail = () => {
-    if (
-      !confirmDiscardChanges(
-        isAttendanceDirty,
-      )
-    ) {
-      return;
-    }
-
-    setSelectedSchedule(null);
+      const closeScheduleDetail = () => {
+    requestDiscardChanges(
+      isAttendanceDirty,
+      () => {
+        setSelectedSchedule(null);
+      },
+    );
   };
 
   const openProfileEdit = () => {
@@ -2304,22 +2328,19 @@ const filteredVisibleSchedules =
     });
   };
 
-  const closeProfileEdit = () => {
-    if (
-      !confirmDiscardChanges(
-        isProfileDirty,
-      )
-    ) {
-      return;
-    }
+    const closeProfileEdit = () => {
+    requestDiscardChanges(
+      isProfileDirty,
+      () => {
+        resetProfileDraft();
+        setIsProfileEditing(false);
 
-    resetProfileDraft();
-    setIsProfileEditing(false);
-
-    window.scrollTo({
-      top: 0,
-      behavior: "smooth",
-    });
+        window.scrollTo({
+          top: 0,
+          behavior: "smooth",
+        });
+      },
+    );
   };
 
   const saveAttendance = async () => {
@@ -2473,45 +2494,44 @@ const filteredVisibleSchedules =
   );
 };
 
-    const changeMenu = (menu: MenuName) => {
-    const hasUnsavedChanges =
-      (
-        isScheduleFormOpen &&
-        isScheduleFormDirty
-      ) ||
-      (
-        selectedSchedule !== null &&
-        isAttendanceDirty
-      ) ||
-      (
-        isProfileEditing &&
-        isProfileDirty
-      );
+  const changeMenu = (
+  menu: MenuName,
+) => {
+  const hasUnsavedChanges =
+    (
+      isScheduleFormOpen &&
+      isScheduleFormDirty
+    ) ||
+    (
+      selectedSchedule !== null &&
+      isAttendanceDirty
+    ) ||
+    (
+      isProfileEditing &&
+      isProfileDirty
+    );
 
-    if (
-      !confirmDiscardChanges(
-        hasUnsavedChanges,
-      )
-    ) {
-      return;
-    }
+  requestDiscardChanges(
+    hasUnsavedChanges,
+    () => {
+      if (isProfileEditing) {
+        resetProfileDraft();
+      }
 
-    if (isProfileEditing) {
-      resetProfileDraft();
-    }
+      setIsProfileEditing(false);
+      setSelectedSchedule(null);
+      setEditingSchedule(null);
+      setIsScheduleFormOpen(false);
+      setIsScheduleFormDirty(false);
+      setSelectedMenu(menu);
 
-    setIsProfileEditing(false);
-    setSelectedSchedule(null);
-    setEditingSchedule(null);
-    setIsScheduleFormOpen(false);
-    setIsScheduleFormDirty(false);
-    setSelectedMenu(menu);
-
-    window.scrollTo({
-      top: 0,
-      behavior: "smooth",
-    });
-  };
+      window.scrollTo({
+        top: 0,
+        behavior: "smooth",
+      });
+    },
+  );
+};
 
   const handleBackButton = () => {
     if (isScheduleFormOpen) {
@@ -3873,6 +3893,61 @@ const filteredVisibleSchedules =
           </>
         )}
       </main>
+
+      {isDiscardConfirmOpen && (
+        <div
+          className="change-warning-overlay"
+          role="presentation"
+          onClick={cancelDiscardChanges}
+        >
+          <div
+            className="change-warning-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="change-warning-title"
+            onClick={(event) =>
+              event.stopPropagation()
+            }
+          >
+            <div className="change-warning-icon">
+              !
+            </div>
+
+            <h2 id="change-warning-title">
+              内容が変更されています
+            </h2>
+
+            <p>
+              保存していない変更があります。
+              <br />
+              このまま移動してもよろしいですか？
+            </p>
+
+            <div className="change-warning-buttons">
+              <button
+                type="button"
+                className="change-warning-cancel-button"
+                onClick={
+                  cancelDiscardChanges
+                }
+              >
+                キャンセル
+              </button>
+
+              <button
+                type="button"
+                className="change-warning-confirm-button"
+                onClick={
+                  confirmDiscardChanges
+                }
+              >
+                移動する
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
 
       {isRelinquishConfirmOpen && (
   <div

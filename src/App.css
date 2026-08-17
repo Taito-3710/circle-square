@@ -1316,6 +1316,96 @@ textarea.schedule-form-input {
   background-color: #fff8f8;
 }
 
+/* 未保存変更の確認画面 */
+
+.change-warning-overlay {
+  padding: 20px;
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: rgba(
+    25,
+    38,
+    34,
+    0.48
+  );
+  backdrop-filter: blur(3px);
+}
+
+.change-warning-modal {
+  width: 100%;
+  max-width: 340px;
+  padding: 26px 20px 20px;
+  border-radius: 22px;
+  background-color: #ffffff;
+  text-align: center;
+  box-shadow: 0 20px 50px
+    rgba(18, 39, 33, 0.22);
+  animation:
+    logout-modal-show 0.18s ease-out;
+}
+
+.change-warning-icon {
+  width: 56px;
+  height: 56px;
+  margin: 0 auto 15px;
+  border-radius: 50%;
+  background-color: #fff3da;
+  color: #92610e;
+  display: grid;
+  place-items: center;
+  font-size: 27px;
+  font-weight: 900;
+}
+
+.change-warning-modal h2 {
+  margin: 0 0 10px;
+  color: #26332f;
+  font-size: 20px;
+}
+
+.change-warning-modal p {
+  margin: 0;
+  color: #71807b;
+  font-size: 12px;
+  line-height: 1.8;
+}
+
+.change-warning-buttons {
+  margin-top: 22px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.change-warning-buttons button {
+  min-height: 47px;
+  border-radius: 13px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.change-warning-cancel-button {
+  border: 1px solid #d9e2df;
+  background-color: #f5f7f6;
+  color: #53615d;
+}
+
+.change-warning-confirm-button {
+  border: none;
+  background-color: #d3982d;
+  color: #ffffff;
+}
+
+.change-warning-buttons button:active {
+  transform: scale(0.98);
+}
+
 .logout-modal-overlay {
   padding: 20px;
   position: fixed;
