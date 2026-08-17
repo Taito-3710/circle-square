@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 export type NewScheduleData = {
   title: string;
@@ -19,6 +19,7 @@ type ScheduleFormProps = {
   mode?: ScheduleFormMode;
   initialData?: NewScheduleData;
   onDelete?: () => void;
+  onDirtyChange?: (isDirty: boolean) => void;
 };
 
 type ScheduleErrors = Partial<
@@ -42,16 +43,37 @@ function ScheduleForm({
   mode = "create",
   initialData,
   onDelete,
+  onDirtyChange,
 }: ScheduleFormProps) {
   const isEditMode = mode === "edit";
 
+  const initialFormData =
+    initialData ?? emptyScheduleData;
+
   const [formData, setFormData] =
     useState<NewScheduleData>(
-      initialData ?? emptyScheduleData,
+      initialFormData,
     );
 
   const [errors, setErrors] =
     useState<ScheduleErrors>({});
+
+  const isDirty = (
+    Object.keys(
+      emptyScheduleData,
+    ) as (keyof NewScheduleData)[]
+  ).some(
+    (field) =>
+      formData[field] !==
+      initialFormData[field],
+  );
+
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+  }, [
+    isDirty,
+    onDirtyChange,
+  ]);
 
   const updateField = (
     field: keyof NewScheduleData,

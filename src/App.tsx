@@ -767,8 +767,18 @@ const adminCandidates = adminMembers.filter(
   activeGroup?.id,
 ]);
 
-  const [isScheduleFormOpen, setIsScheduleFormOpen] =
+    const [isScheduleFormOpen, setIsScheduleFormOpen] =
     useState(false);
+
+  const [
+    isScheduleFormDirty,
+    setIsScheduleFormDirty,
+  ] = useState(false);
+
+  const [
+    isProfileEditing,
+    setIsProfileEditing,
+  ] = useState(false);
 
     const [selectedMenu, setSelectedMenu] =
     useState<MenuName>("予定");
@@ -857,6 +867,56 @@ const adminCandidates = adminMembers.filter(
         loggedInUser.introduction ?? "",
     });
   }, [loggedInUser]);
+
+    const resetProfileDraft = () => {
+    if (!loggedInUser) {
+      return;
+    }
+
+    setProfileDraft({
+      name: loggedInUser.name,
+      gender:
+        loggedInUser.gender ?? "",
+      birthday:
+        loggedInUser.birthday ?? "",
+      university:
+        loggedInUser.university ?? "",
+      facultyDepartment:
+        loggedInUser.facultyDepartment ?? "",
+      grade:
+        loggedInUser.grade ?? "",
+      generation:
+        loggedInUser.generation ?? "",
+      address:
+        loggedInUser.address ?? "",
+      introduction:
+        loggedInUser.introduction ?? "",
+    });
+  };
+
+  const isProfileDirty =
+    isProfileEditing &&
+    loggedInUser !== null &&
+    (
+      profileDraft.name !==
+        loggedInUser.name ||
+      profileDraft.gender !==
+        (loggedInUser.gender ?? "") ||
+      profileDraft.birthday !==
+        (loggedInUser.birthday ?? "") ||
+      profileDraft.university !==
+        (loggedInUser.university ?? "") ||
+      profileDraft.facultyDepartment !==
+        (loggedInUser.facultyDepartment ?? "") ||
+      profileDraft.grade !==
+        (loggedInUser.grade ?? "") ||
+      profileDraft.generation !==
+        (loggedInUser.generation ?? "") ||
+      profileDraft.address !==
+        (loggedInUser.address ?? "") ||
+      profileDraft.introduction !==
+        (loggedInUser.introduction ?? "")
+    );
 
   const [selectedAttendance, setSelectedAttendance] =
     useState<AttendanceStatus>("未回答");
@@ -1588,9 +1648,10 @@ const relinquishAdminRole = async () => {
 
   saveStoredUser(updatedUser);
   setLoggedInUser(updatedUser);
-  setProfileDraft(
+    setProfileDraft(
     normalizedProfile,
   );
+  setIsProfileEditing(false);
 
   setAdminMembers(
     (currentMembers) =>
@@ -1732,6 +1793,23 @@ const relinquishAdminRole = async () => {
       getMyAttendance(scheduleId)?.status ?? "未回答"
     );
   };
+
+    const savedAttendance =
+    selectedSchedule
+      ? getMyAttendance(
+        selectedSchedule.id,
+      )
+      : undefined;
+
+  const isAttendanceDirty =
+    selectedSchedule !== null &&
+    canAnswerAttendance &&
+    (
+      selectedAttendance !==
+        (savedAttendance?.status ?? "未回答") ||
+      selectedComment !==
+        (savedAttendance?.comment ?? "")
+    );
 
   const attendingScheduleCount =
   visibleSchedules.filter(
@@ -1909,11 +1987,12 @@ const filteredVisibleSchedules =
     ),
   );
 
-  setSelectedDate(newSchedule.date);
+    setSelectedDate(newSchedule.date);
   setSelectedMenu("予定");
   setScheduleFilter("すべて");
   setSelectedSchedule(null);
   setIsScheduleFormOpen(false);
+  setIsScheduleFormDirty(false);
 
   window.scrollTo({
     top: 0,
@@ -1925,6 +2004,18 @@ const filteredVisibleSchedules =
   );
 };
 
+  const confirmDiscardChanges = (
+    hasChanges: boolean,
+  ) => {
+    if (!hasChanges) {
+      return true;
+    }
+
+    return window.confirm(
+      "内容が変更されていますがよろしいですか？",
+    );
+  };
+
   const openScheduleEdit = (
     schedule: Schedule,
   ) => {
@@ -1932,6 +2023,7 @@ const filteredVisibleSchedules =
       return;
     }
 
+        setIsScheduleFormDirty(false);
     setEditingSchedule(schedule);
     setSelectedSchedule(null);
     setIsScheduleFormOpen(true);
@@ -1942,8 +2034,17 @@ const filteredVisibleSchedules =
     });
   };
 
-  const closeScheduleForm = () => {
+    const closeScheduleForm = () => {
+    if (
+      !confirmDiscardChanges(
+        isScheduleFormDirty,
+      )
+    ) {
+      return;
+    }
+
     setIsScheduleFormOpen(false);
+    setIsScheduleFormDirty(false);
 
     if (editingSchedule) {
       setSelectedSchedule(
@@ -2058,8 +2159,9 @@ const filteredVisibleSchedules =
   setSelectedSchedule(
     updatedSchedule,
   );
-  setEditingSchedule(null);
+    setEditingSchedule(null);
   setIsScheduleFormOpen(false);
+  setIsScheduleFormDirty(false);
 
   window.scrollTo({
     top: 0,
@@ -2137,6 +2239,7 @@ const filteredVisibleSchedules =
 
   setIsDeleteConfirmOpen(false);
   setIsScheduleFormOpen(false);
+  setIsScheduleFormDirty(false);
   setEditingSchedule(null);
   setSelectedSchedule(null);
   setSelectedMenu("予定");
@@ -2179,8 +2282,44 @@ const filteredVisibleSchedules =
   });
 };
 
-  const closeScheduleDetail = () => {
+    const closeScheduleDetail = () => {
+    if (
+      !confirmDiscardChanges(
+        isAttendanceDirty,
+      )
+    ) {
+      return;
+    }
+
     setSelectedSchedule(null);
+  };
+
+  const openProfileEdit = () => {
+    resetProfileDraft();
+    setIsProfileEditing(true);
+
+    window.scrollTo({
+      top: 0,
+      behavior: "smooth",
+    });
+  };
+
+  const closeProfileEdit = () => {
+    if (
+      !confirmDiscardChanges(
+        isProfileDirty,
+      )
+    ) {
+      return;
+    }
+
+    resetProfileDraft();
+    setIsProfileEditing(false);
+
+    window.scrollTo({
+      top: 0,
+      behavior: "smooth",
+    });
   };
 
   const saveAttendance = async () => {
@@ -2334,15 +2473,60 @@ const filteredVisibleSchedules =
   );
 };
 
-  const changeMenu = (menu: MenuName) => {
+    const changeMenu = (menu: MenuName) => {
+    const hasUnsavedChanges =
+      (
+        isScheduleFormOpen &&
+        isScheduleFormDirty
+      ) ||
+      (
+        selectedSchedule !== null &&
+        isAttendanceDirty
+      ) ||
+      (
+        isProfileEditing &&
+        isProfileDirty
+      );
+
+    if (
+      !confirmDiscardChanges(
+        hasUnsavedChanges,
+      )
+    ) {
+      return;
+    }
+
+    if (isProfileEditing) {
+      resetProfileDraft();
+    }
+
+    setIsProfileEditing(false);
     setSelectedSchedule(null);
+    setEditingSchedule(null);
     setIsScheduleFormOpen(false);
+    setIsScheduleFormDirty(false);
     setSelectedMenu(menu);
 
     window.scrollTo({
       top: 0,
       behavior: "smooth",
     });
+  };
+
+  const handleBackButton = () => {
+    if (isScheduleFormOpen) {
+      closeScheduleForm();
+      return;
+    }
+
+    if (selectedSchedule) {
+      closeScheduleDetail();
+      return;
+    }
+
+    if (isProfileEditing) {
+      closeProfileEdit();
+    }
   };
 
   const attendingCount =
@@ -2396,18 +2580,42 @@ const filteredVisibleSchedules =
           サークルスクエア
         </p>
 
-        <h1>
+                <h1>
           {isScheduleFormOpen
             ? editingSchedule
               ? "予定を編集"
               : "予定を追加"
             : selectedSchedule
               ? "予定詳細"
-              : selectedMenu}
+              : isProfileEditing
+                ? "プロフィールを編集"
+                : selectedMenu}
         </h1>
       </header>
 
-      <main className="main">
+      {(
+        isScheduleFormOpen ||
+        selectedSchedule !== null ||
+        isProfileEditing
+      ) && (
+        <button
+          type="button"
+          className="fixed-back-button"
+          onClick={handleBackButton}
+        >
+          ‹ 戻る
+        </button>
+      )}
+
+      <main
+        className={`main ${
+          isScheduleFormOpen ||
+          selectedSchedule !== null ||
+          isProfileEditing
+            ? "main-with-back-button"
+            : ""
+        }`}
+      >
         {isScheduleFormOpen && isAdmin ? (
           <ScheduleForm
             key={
@@ -2447,6 +2655,9 @@ const filteredVisibleSchedules =
                 : addSchedule
             }
             onCancel={closeScheduleForm}
+            onDirtyChange={
+              setIsScheduleFormDirty
+            }
             onDelete={
               editingSchedule
                 ? () =>
@@ -2458,13 +2669,6 @@ const filteredVisibleSchedules =
           />
         ) : selectedSchedule ? (
           <section className="schedule-detail-page">
-            <button
-              type="button"
-              className="detail-back-button"
-              onClick={closeScheduleDetail}
-            >
-              ‹ 戻る
-            </button>
 
             <article className="schedule-detail-card">
               <div className="schedule-detail-top">
@@ -3081,11 +3285,124 @@ const filteredVisibleSchedules =
               </section>
             )}
 
-            {selectedMenu === "マイページ" && (
+                        {selectedMenu === "マイページ" && (
               <section>
-                <h2>プロフィール</h2>
+                <h2>
+                  {isProfileEditing
+                    ? "プロフィール編集"
+                    : "プロフィール"}
+                </h2>
 
-                {isAdmin && (
+                {!isProfileEditing && (
+                  <>
+                    <section className="profile-display-card">
+                      <div className="profile-display-header">
+                        <div className="profile-display-icon">
+                          {loggedInUser?.name.charAt(0)}
+                        </div>
+
+                        <div>
+                          <h3
+                            className={`gender-name gender-${loggedInUser?.gender ?? "male"}`}
+                          >
+                            {loggedInUser?.name ??
+                              "未設定"}
+                          </h3>
+
+                          <p>
+                            {loggedInUser?.university ||
+                              "大学未設定"}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="profile-display-list">
+                        <div className="profile-display-row">
+                          <span>性別</span>
+
+                          <strong>
+                            {loggedInUser?.gender === "male"
+                              ? "男性"
+                              : loggedInUser?.gender === "female"
+                                ? "女性"
+                                : "未設定"}
+                          </strong>
+                        </div>
+
+                        <div className="profile-display-row">
+                          <span>誕生日</span>
+
+                          <strong>
+                            {loggedInUser?.birthday
+                              ? `${formatScheduleDate(
+                                  loggedInUser.birthday,
+                                )}（${calculateAge(
+                                  loggedInUser.birthday,
+                                )}歳）`
+                              : "未設定"}
+                          </strong>
+                        </div>
+
+                        <div className="profile-display-row">
+                          <span>学部・学科</span>
+
+                          <strong>
+                            {loggedInUser?.facultyDepartment ||
+                              "未設定"}
+                          </strong>
+                        </div>
+
+                        <div className="profile-display-row">
+                          <span>学年</span>
+
+                          <strong>
+                            {loggedInUser?.grade ||
+                              "未設定"}
+                          </strong>
+                        </div>
+
+                        <div className="profile-display-row">
+                          <span>何期生</span>
+
+                          <strong>
+                            {loggedInUser?.generation
+                              ? `${loggedInUser.generation}期生`
+                              : "未設定"}
+                          </strong>
+                        </div>
+
+                        <div className="profile-display-row">
+                          <span>住所</span>
+
+                          <strong>
+                            {loggedInUser?.address ||
+                              "未設定"}
+                          </strong>
+                        </div>
+
+                        <div className="profile-display-row profile-display-introduction">
+                          <span>自己紹介</span>
+
+                          <strong>
+                            {loggedInUser?.introduction ||
+                              "未設定"}
+                          </strong>
+                        </div>
+                      </div>
+                    </section>
+
+                    <button
+                      type="button"
+                      className="profile-edit-button"
+                      onClick={openProfileEdit}
+                    >
+                      プロフィールを編集する
+                    </button>
+                  </>
+                )}
+
+                {!isProfileEditing &&
+                  isAdmin && (
                   <section className="admin-menu">
                     <div>
                       <p className="admin-menu-label">
@@ -3098,6 +3415,7 @@ const filteredVisibleSchedules =
                       type="button"
                       className="admin-schedule-button"
                       onClick={() => {
+                        setIsScheduleFormDirty(false);
                         setEditingSchedule(null);
                         setSelectedSchedule(null);
                         setIsScheduleFormOpen(true);
@@ -3113,7 +3431,9 @@ const filteredVisibleSchedules =
                   </section>
                 )}
 
-                {isAdmin && activeGroup && (
+                  {!isProfileEditing &&
+                  isAdmin &&
+                  activeGroup && (
   <section className="admin-role-card">
     <div className="admin-role-heading">
       <div>
@@ -3228,7 +3548,8 @@ const filteredVisibleSchedules =
   </section>
 )}
 
-                <div className="profile-form">
+                  {isProfileEditing && (
+                  <div className="profile-form">
                   <label>
                     名前
 
@@ -3457,90 +3778,95 @@ const filteredVisibleSchedules =
                     />
                   </label>
 
-                  <button
+                                    <button
                     type="button"
                     onClick={saveProfile}
                   >
                     保存する
                   </button>
                 </div>
+              )}
 
-                <section className="account-summary-card">
-                  <h2>所属グループ</h2>
+              {!isProfileEditing && (
+                <>
+                  <section className="account-summary-card">
+                    <h2>所属グループ</h2>
 
-                  <div className="account-summary-row">
-                    <span>現在のグループ</span>
+                    <div className="account-summary-row">
+                      <span>現在のグループ</span>
 
-                    <strong>
-                      {activeGroup?.name ?? "未設定"}
-                    </strong>
-                  </div>
+                      <strong>
+                        {activeGroup?.name ?? "未設定"}
+                      </strong>
+                    </div>
 
-                  <div className="account-summary-row">
-                    <span>登録メール</span>
+                    <div className="account-summary-row">
+                      <span>登録メール</span>
 
-                    <strong>
-                      {loggedInUser?.email ?? "未設定"}
-                    </strong>
-                  </div>
+                      <strong>
+                        {loggedInUser?.email ?? "未設定"}
+                      </strong>
+                    </div>
 
-                  {activeMembership?.role === "admin" &&
-                    activeGroup && (
-                      <div className="account-summary-row">
-                        <span>招待コード</span>
+                    {activeMembership?.role === "admin" &&
+                      activeGroup && (
+                        <div className="account-summary-row">
+                          <span>招待コード</span>
 
-                        <strong>
-                          {activeGroup.inviteCode}
-                        </strong>
-                      </div>
-                    )}
-                </section>
+                          <strong>
+                            {activeGroup.inviteCode}
+                          </strong>
+                        </div>
+                      )}
+                  </section>
 
-                <section className="settings-card">
-                  <h2>設定</h2>
+                  <section className="settings-card">
+                    <h2>設定</h2>
 
-                  <div className="settings-button-list">
-                    <button
-                      type="button"
-                      className="settings-action-button"
-                      onClick={() =>
-                        openGroupOnboarding("admin")
-                      }
-                    >
-                      <span>
-                        新しいグループを作る
-                      </span>
+                    <div className="settings-button-list">
+                      <button
+                        type="button"
+                        className="settings-action-button"
+                        onClick={() =>
+                          openGroupOnboarding("admin")
+                        }
+                      >
+                        <span>
+                          新しいグループを作る
+                        </span>
 
-                      <span>›</span>
-                    </button>
+                        <span>›</span>
+                      </button>
 
-                    <button
-                      type="button"
-                      className="settings-action-button"
-                      onClick={() =>
-                        openGroupOnboarding("member")
-                      }
-                    >
-                      <span>
-                        ほかのグループに参加する
-                      </span>
+                      <button
+                        type="button"
+                        className="settings-action-button"
+                        onClick={() =>
+                          openGroupOnboarding("member")
+                        }
+                      >
+                        <span>
+                          ほかのグループに参加する
+                        </span>
 
-                      <span>›</span>
-                    </button>
+                        <span>›</span>
+                      </button>
 
-                    <button
-                      type="button"
-                      className="settings-action-button logout"
-                      onClick={() =>
-                        setIsLogoutConfirmOpen(true)
-                      }
-                    >
-                      <span>ログアウト</span>
+                      <button
+                        type="button"
+                        className="settings-action-button logout"
+                        onClick={() =>
+                          setIsLogoutConfirmOpen(true)
+                        }
+                      >
+                        <span>ログアウト</span>
 
-                      <span>›</span>
-                    </button>
-                  </div>
-                </section>
+                        <span>›</span>
+                      </button>
+                    </div>
+                  </section>
+                </>
+              )}
 
               </section>
             )}
