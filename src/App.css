@@ -100,6 +100,199 @@ textarea {
   text-align: center;
 }
 
+/* ========================================
+   メンバー一覧・期別表示
+======================================== */
+
+.member-list-heading {
+  width: 100%;
+  margin-bottom: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.member-list-heading h2 {
+  flex-shrink: 0;
+  margin: 0;
+}
+
+.member-list-switch {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.member-list-switch-button {
+  min-height: 36px;
+  padding: 7px 8px;
+  border: 1px solid #d8dee9;
+  border-radius: 10px;
+  background-color: #ffffff;
+  color: #667085;
+  font-size: 10px;
+  font-weight: bold;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.member-list-switch-button.active {
+  border-color: #2f7668;
+  background-color: #e5f2ef;
+  color: #245f53;
+}
+
+.member-list-switch-button:active {
+  transform: scale(0.98);
+}
+
+/* 期の入力欄 */
+
+.generation-member-search {
+  width: 100%;
+  margin-bottom: 15px;
+  padding: 12px;
+  border: 1px solid #e1e7e5;
+  border-radius: 14px;
+  background-color: #ffffff;
+  display: grid;
+  grid-template-columns:
+    minmax(0, 1fr) 76px;
+  gap: 8px;
+}
+
+.generation-member-input-wrapper {
+  min-width: 0;
+  position: relative;
+}
+
+.generation-member-input-wrapper input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: 44px;
+  padding: 0 40px 0 12px;
+  border: 1px solid #ced8d5;
+  border-radius: 10px;
+  outline: none;
+  background-color: #fafcfc;
+  color: #26332f;
+}
+
+.generation-member-input-wrapper input:focus {
+  border-color: #2f7668;
+  background-color: #ffffff;
+  box-shadow: 0 0 0 3px #e5f2ef;
+}
+
+.generation-member-input-wrapper span {
+  position: absolute;
+  top: 50%;
+  right: 13px;
+  color: #697572;
+  font-size: 13px;
+  font-weight: bold;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+/* 「表示」ボタン */
+
+.generation-member-search > button {
+  min-height: 44px;
+  border: none;
+  border-radius: 10px;
+  background-color: #2f7668;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.generation-member-search > button:disabled {
+  background-color: #b9c8c4;
+  color: #ffffff;
+  cursor: default;
+}
+
+.generation-member-search
+  > button:not(:disabled):active {
+  transform: scale(0.98);
+}
+
+/* 選択中の期と人数 */
+
+.generation-member-result-heading {
+  width: 100%;
+  margin-bottom: 11px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.generation-member-result-heading strong {
+  color: #26332f;
+  font-size: 15px;
+}
+
+.generation-member-result-heading span {
+  flex-shrink: 0;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background-color: #e5f2ef;
+  color: #245f53;
+  font-size: 11px;
+  font-weight: bold;
+}
+
+/* 期が未選択・該当者がいない場合 */
+
+.member-list-empty {
+  width: 100%;
+  margin-bottom: 12px;
+  padding: 28px 18px;
+  border: 1px dashed #c4cfcc;
+  border-radius: 16px;
+  background-color: #ffffff;
+  text-align: center;
+}
+
+.member-list-empty p {
+  margin: 0;
+  color: #74807c;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+/* 幅が狭いスマホ */
+
+@media (max-width: 360px) {
+  .member-list-heading {
+    gap: 5px;
+  }
+
+  .member-list-switch {
+    gap: 3px;
+  }
+
+  .member-list-switch-button {
+    min-height: 34px;
+    padding: 6px 5px;
+    font-size: 9px;
+  }
+
+  .generation-member-search {
+    grid-template-columns:
+      minmax(0, 1fr) 68px;
+    padding: 10px;
+  }
+}
+
 .member-card {
   margin-bottom: 12px;
   padding: 14px;

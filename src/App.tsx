@@ -82,6 +82,7 @@ type AdminMemberProfile = {
   university: string;
   department: string;
   grade: string;
+  generation: number | string | null;
   introduction: string | null;
 };
 
@@ -102,6 +103,7 @@ type AdminMember = {
   university: string;
   facultyDepartment: string;
   grade: string;
+  generation: string;
   introduction: string;
   role: MemberRole;
 };
@@ -342,6 +344,21 @@ function App() {
 
   const [adminMembers, setAdminMembers] =
   useState<AdminMember[]>([]);
+
+  const [
+  memberListMode,
+  setMemberListMode,
+] = useState<"all" | "generation">("all");
+
+const [
+  generationInput,
+  setGenerationInput,
+] = useState("");
+
+const [
+  selectedGeneration,
+  setSelectedGeneration,
+] = useState("");
 
 const [
   currentAuthUserId,
@@ -992,23 +1009,24 @@ const adminCandidates = adminMembers.filter(
     }
 
     const { data, error } = await supabase
-      .from("group_members")
-      .select(
-        `
-          user_id,
-          role,
-          profiles!group_members_user_id_fkey (
-            name,
-            gender,
-            birthday,
-            university,
-            department,
-            grade,
-            introduction
-          )
-        `,
+  .from("group_members")
+  .select(
+    `
+      user_id,
+      role,
+      profiles!group_members_user_id_fkey (
+        name,
+        gender,
+        birthday,
+        university,
+        department,
+        grade,
+        generation,
+        introduction
       )
-      .eq("group_id", activeGroup.id);
+    `,
+  )
+  .eq("group_id", activeGroup.id);
 
     if (error) {
       console.error(error);
@@ -1048,8 +1066,11 @@ const adminCandidates = adminMembers.filter(
     facultyDepartment:
       profile.department,
     grade: profile.grade,
+    generation: String(
+      profile.generation ?? "",
+    ),
     introduction:
-  profile.introduction ?? "",
+      profile.introduction ?? "",
     role: row.role,
   },
 ];
@@ -1081,22 +1102,24 @@ if (currentProfile) {
       }
 
       const syncedUser: AppUser = {
-        ...currentUser,
-        name:
-          currentProfile.name,
-        gender:
-          currentProfile.gender,
-        birthday:
-          currentProfile.birthday,
-        university:
-          currentProfile.university,
-        facultyDepartment:
-          currentProfile.facultyDepartment,
-        grade:
-          currentProfile.grade,
-        introduction:
-          currentProfile.introduction,
-      };
+  ...currentUser,
+  name:
+    currentProfile.name,
+  gender:
+    currentProfile.gender,
+  birthday:
+    currentProfile.birthday,
+  university:
+    currentProfile.university,
+  facultyDepartment:
+    currentProfile.facultyDepartment,
+  grade:
+    currentProfile.grade,
+  generation:
+    currentProfile.generation,
+  introduction:
+    currentProfile.introduction,
+};
 
       saveStoredUser(
         syncedUser,
@@ -1666,30 +1689,32 @@ const relinquishAdminRole = async () => {
   setIsProfileEditing(false);
 
   setAdminMembers(
-    (currentMembers) =>
-      currentMembers.map((member) =>
-        member.userId ===
-          currentAuthUserId
-          ? {
-            ...member,
-            name:
-              normalizedProfile.name,
-            gender:
-              normalizedProfile.gender,
-            birthday:
-              normalizedProfile.birthday,
-            university:
-              normalizedProfile.university,
-            facultyDepartment:
-              normalizedProfile.facultyDepartment,
-            grade:
-              normalizedProfile.grade,
-            introduction:
-              normalizedProfile.introduction,
-          }
-          : member,
-      ),
-  );
+  (currentMembers) =>
+    currentMembers.map((member) =>
+      member.userId ===
+        currentAuthUserId
+        ? {
+          ...member,
+          name:
+            normalizedProfile.name,
+          gender:
+            normalizedProfile.gender,
+          birthday:
+            normalizedProfile.birthday,
+          university:
+            normalizedProfile.university,
+          facultyDepartment:
+            normalizedProfile.facultyDepartment,
+          grade:
+            normalizedProfile.grade,
+          generation:
+            normalizedProfile.generation,
+          introduction:
+            normalizedProfile.introduction,
+        }
+        : member,
+    ),
+);
 
   setAttendanceRecords(
     (currentRecords) =>
@@ -1869,6 +1894,17 @@ const filteredVisibleSchedules =
 
     return true;
   });
+
+  const displayedMembers =
+  memberListMode === "all"
+    ? adminMembers
+    : selectedGeneration
+      ? adminMembers.filter(
+        (member) =>
+          member.generation ===
+          selectedGeneration,
+      )
+      : [];
 
   const moveMonth = (amount: number) => {
     const newMonth = new Date(
@@ -3265,45 +3301,168 @@ const filteredVisibleSchedules =
             )}
 
             {selectedMenu === "メンバー" && (
-              <section>
-                <h2>メンバー一覧</h2>
+  <section>
+    <div className="member-list-heading">
+      <h2>メンバー一覧</h2>
 
-                {adminMembers.map((member) => (
-                  <article
-                    className="member-card"
-                    key={member.userId}
-                  >
-                    <div className="member-icon">
-                      {member.name.charAt(0)}
-                    </div>
+      <div
+        className="member-list-switch"
+        role="group"
+        aria-label="メンバー一覧の表示切り替え"
+      >
+        <button
+          type="button"
+          className={`member-list-switch-button ${
+            memberListMode === "all"
+              ? "active"
+              : ""
+          }`}
+          onClick={() => {
+            setMemberListMode("all");
+            setGenerationInput("");
+            setSelectedGeneration("");
+          }}
+        >
+          メンバー一覧
+        </button>
 
-                    <div className="member-information">
-                      <h3
-                        className={`gender-name gender-${member.gender}`}
-                      >
-                        {member.name}
-                      </h3>
+        <button
+          type="button"
+          className={`member-list-switch-button ${
+            memberListMode === "generation"
+              ? "active"
+              : ""
+          }`}
+          onClick={() =>
+            setMemberListMode("generation")
+          }
+        >
+          期別メンバー一覧
+        </button>
+      </div>
+    </div>
 
-                      <p>{member.university}</p>
+    {memberListMode === "generation" && (
+      <form
+        className="generation-member-search"
+        onSubmit={(event) => {
+          event.preventDefault();
 
-                      <p>
-                        {member.facultyDepartment}
-                      </p>
+          if (
+            !generationInput ||
+            Number(generationInput) < 1
+          ) {
+            return;
+          }
 
-                      <p>
-                        {member.grade}
+          setSelectedGeneration(
+            String(Number(generationInput)),
+          );
+        }}
+      >
+        <div className="generation-member-input-wrapper">
+          <input
+            type="text"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            maxLength={3}
+            value={generationInput}
+            placeholder="例：14"
+            aria-label="表示する期"
+            onChange={(event) => {
+              const numericValue =
+                event.target.value
+                  .replace(/\D/g, "")
+                  .slice(0, 3);
 
-                        {calculateAge(member.birthday) !==
-                          null &&
-                          `・${calculateAge(
-                            member.birthday,
-                          )}歳`}
-                      </p>
-                    </div>
-                  </article>
-                ))}
-              </section>
-            )}
+              setGenerationInput(
+                numericValue,
+              );
+
+              setSelectedGeneration("");
+            }}
+          />
+
+          <span>期</span>
+        </div>
+
+        <button
+          type="submit"
+          disabled={
+            !generationInput ||
+            Number(generationInput) < 1
+          }
+        >
+          表示
+        </button>
+      </form>
+    )}
+
+    {memberListMode === "generation" &&
+      selectedGeneration && (
+        <div className="generation-member-result-heading">
+          <strong>
+            {selectedGeneration}期生
+          </strong>
+
+          <span>
+            {displayedMembers.length}人
+          </span>
+        </div>
+      )}
+
+    {memberListMode === "generation" &&
+    !selectedGeneration ? (
+      <div className="member-list-empty">
+        <p>
+          見たい期を入力してください。
+        </p>
+      </div>
+    ) : displayedMembers.length > 0 ? (
+      displayedMembers.map((member) => (
+        <article
+          className="member-card"
+          key={member.userId}
+        >
+          <div className="member-icon">
+            {member.name.charAt(0)}
+          </div>
+
+          <div className="member-information">
+            <h3
+              className={`gender-name gender-${member.gender}`}
+            >
+              {member.name}
+            </h3>
+
+            <p>{member.university}</p>
+
+            <p>
+              {member.facultyDepartment}
+            </p>
+
+            <p>
+              {member.grade}
+
+              {calculateAge(member.birthday) !==
+                null &&
+                `・${calculateAge(
+                  member.birthday,
+                )}歳`}
+            </p>
+          </div>
+        </article>
+      ))
+    ) : (
+      <div className="member-list-empty">
+        <p>
+          {selectedGeneration}期生に
+          該当するメンバーはいません。
+        </p>
+      </div>
+    )}
+  </section>
+)}
 
                         {selectedMenu === "マイページ" && (
               <section>
