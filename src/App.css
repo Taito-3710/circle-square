@@ -294,16 +294,24 @@ textarea {
 }
 
 .member-card {
+  width: 100%;
   margin-bottom: 12px;
   padding: 14px;
   border: 1px solid #e1e7e5;
   border-radius: 16px;
   background-color: white;
+  color: inherit;
   display: flex;
   align-items: center;
   gap: 14px;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
+.member-card:active {
+  transform: scale(0.99);
+}
 .member-icon {
   width: 56px;
   height: 56px;
@@ -1855,6 +1863,7 @@ textarea.schedule-form-input {
 
 .member-information {
   min-width: 0;
+  flex: 1;
 }
 
 .member-information h3 {
@@ -1866,6 +1875,17 @@ textarea.schedule-form-input {
   color: #697572;
   font-size: 12px;
   line-height: 1.5;
+}
+
+.member-card-arrow {
+  flex-shrink: 0;
+  color: #98a39f;
+  font-size: 26px;
+  line-height: 1;
+}
+
+.member-detail-page {
+  padding-bottom: 20px;
 }
 
 /* プロフィールの年齢表示 */

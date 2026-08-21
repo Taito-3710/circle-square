@@ -83,6 +83,7 @@ type AdminMemberProfile = {
   department: string;
   grade: string;
   generation: number | string | null;
+  address: string | null;
   introduction: string | null;
 };
 
@@ -104,6 +105,7 @@ type AdminMember = {
   facultyDepartment: string;
   grade: string;
   generation: string;
+  address: string;
   introduction: string;
   role: MemberRole;
 };
@@ -359,6 +361,11 @@ const [
   selectedGeneration,
   setSelectedGeneration,
 ] = useState("");
+
+const [
+  selectedMember,
+  setSelectedMember,
+] = useState<AdminMember | null>(null);
 
 const [
   currentAuthUserId,
@@ -1014,16 +1021,17 @@ const adminCandidates = adminMembers.filter(
     `
       user_id,
       role,
-      profiles!group_members_user_id_fkey (
-        name,
-        gender,
-        birthday,
-        university,
-        department,
-        grade,
-        generation,
-        introduction
-      )
+     profiles!group_members_user_id_fkey (
+  name,
+  gender,
+  birthday,
+  university,
+  department,
+  grade,
+  generation,
+  address,
+  introduction
+)
     `,
   )
   .eq("group_id", activeGroup.id);
@@ -1069,6 +1077,8 @@ const adminCandidates = adminMembers.filter(
     generation: String(
       profile.generation ?? "",
     ),
+    address:
+      profile.address ?? "",
     introduction:
       profile.introduction ?? "",
     role: row.role,
@@ -1117,6 +1127,8 @@ if (currentProfile) {
     currentProfile.grade,
   generation:
     currentProfile.generation,
+  address:
+    currentProfile.address,
   introduction:
     currentProfile.introduction,
 };
@@ -1709,8 +1721,10 @@ const relinquishAdminRole = async () => {
             normalizedProfile.grade,
           generation:
             normalizedProfile.generation,
+          address:
+            normalizedProfile.address,
           introduction:
-            normalizedProfile.introduction,
+             normalizedProfile.introduction,
         }
         : member,
     ),
@@ -2346,15 +2360,35 @@ const filteredVisibleSchedules =
 };
 
       const closeScheduleDetail = () => {
-    requestDiscardChanges(
-      isAttendanceDirty,
-      () => {
-        setSelectedSchedule(null);
-      },
-    );
-  };
+  requestDiscardChanges(
+    isAttendanceDirty,
+    () => {
+      setSelectedSchedule(null);
+    },
+  );
+};
 
-  const openProfileEdit = () => {
+const openMemberDetail = (
+  member: AdminMember,
+) => {
+  setSelectedMember(member);
+
+  window.scrollTo({
+    top: 0,
+    behavior: "smooth",
+  });
+};
+
+const closeMemberDetail = () => {
+  setSelectedMember(null);
+
+  window.scrollTo({
+    top: 0,
+    behavior: "smooth",
+  });
+};
+
+const openProfileEdit = () => {
     resetProfileDraft();
     setIsProfileEditing(true);
 
@@ -2556,8 +2590,9 @@ const filteredVisibleSchedules =
 
       setIsProfileEditing(false);
       setSelectedSchedule(null);
+      setSelectedMember(null);
       setEditingSchedule(null);
-      setIsScheduleFormOpen(false);
+      setIsScheduleFormOpen(false); 
       setIsScheduleFormDirty(false);
       setSelectedMenu(menu);
 
@@ -2570,20 +2605,25 @@ const filteredVisibleSchedules =
 };
 
   const handleBackButton = () => {
-    if (isScheduleFormOpen) {
-      closeScheduleForm();
-      return;
-    }
+  if (isScheduleFormOpen) {
+    closeScheduleForm();
+    return;
+  }
 
-    if (selectedSchedule) {
-      closeScheduleDetail();
-      return;
-    }
+  if (selectedSchedule) {
+    closeScheduleDetail();
+    return;
+  }
 
-    if (isProfileEditing) {
-      closeProfileEdit();
-    }
-  };
+  if (selectedMember) {
+    closeMemberDetail();
+    return;
+  }
+
+  if (isProfileEditing) {
+    closeProfileEdit();
+  }
+};
 
   const attendingCount =
     selectedScheduleRecords.filter(
@@ -2637,21 +2677,24 @@ const filteredVisibleSchedules =
         </p>
 
                 <h1>
-          {isScheduleFormOpen
-            ? editingSchedule
-              ? "予定を編集"
-              : "予定を追加"
-            : selectedSchedule
-              ? "予定詳細"
-              : isProfileEditing
-                ? "プロフィールを編集"
-                : selectedMenu}
-        </h1>
+  {isScheduleFormOpen
+    ? editingSchedule
+      ? "予定を編集"
+      : "予定を追加"
+    : selectedSchedule
+      ? "予定詳細"
+      : selectedMember
+        ? "メンバー詳細"
+        : isProfileEditing
+          ? "プロフィールを編集"
+          : selectedMenu}
+                </h1>
       </header>
 
       {(
         isScheduleFormOpen ||
         selectedSchedule !== null ||
+        selectedMember !== null ||
         isProfileEditing
       ) && (
         <button
@@ -2664,14 +2707,15 @@ const filteredVisibleSchedules =
       )}
 
       <main
-        className={`main ${
-          isScheduleFormOpen ||
-          selectedSchedule !== null ||
-          isProfileEditing
-            ? "main-with-back-button"
-            : ""
-        }`}
-      >
+  className={`main ${
+    isScheduleFormOpen ||
+    selectedSchedule !== null ||
+    selectedMember !== null ||
+    isProfileEditing
+      ? "main-with-back-button"
+      : ""
+  }`}
+>
         {isScheduleFormOpen && isAdmin ? (
           <ScheduleForm
             key={
@@ -2990,6 +3034,112 @@ const filteredVisibleSchedules =
                     )}
                   </tbody>
                 </table>
+              </div>
+            </section>
+                    </section>
+        ) : selectedMember ? (
+          <section className="member-detail-page">
+            <section className="profile-display-card">
+              <div className="profile-display-header">
+                <div className="profile-display-icon">
+                  {selectedMember.name.charAt(0)}
+                </div>
+
+                <div>
+                  <h3
+                    className={`gender-name gender-${selectedMember.gender}`}
+                  >
+                    {selectedMember.name}
+                  </h3>
+
+                  <p>
+                    {selectedMember.university ||
+                      "大学未設定"}
+                  </p>
+                </div>
+              </div>
+
+              <div className="profile-display-list">
+                <div className="profile-display-row">
+                  <span>性別</span>
+
+                  <strong>
+                    {selectedMember.gender === "male"
+                      ? "男性"
+                      : selectedMember.gender === "female"
+                        ? "女性"
+                        : "未設定"}
+                  </strong>
+                </div>
+
+                <div className="profile-display-row">
+                  <span>誕生日</span>
+
+                  <strong>
+                    {selectedMember.birthday
+                      ? `${formatScheduleDate(
+                          selectedMember.birthday,
+                        )}（${calculateAge(
+                          selectedMember.birthday,
+                        )}歳）`
+                      : "未設定"}
+                  </strong>
+                </div>
+
+                <div className="profile-display-row">
+                  <span>何期生</span>
+
+                  <strong>
+                    {selectedMember.generation
+                      ? `${selectedMember.generation}期生`
+                      : "未設定"}
+                  </strong>
+                </div>
+
+                <div className="profile-display-row">
+                  <span>大学</span>
+
+                  <strong>
+                    {selectedMember.university ||
+                      "未設定"}
+                  </strong>
+                </div>
+
+                <div className="profile-display-row">
+                  <span>学部・学科</span>
+
+                  <strong>
+                    {selectedMember.facultyDepartment ||
+                      "未設定"}
+                  </strong>
+                </div>
+
+                <div className="profile-display-row">
+                  <span>学年</span>
+
+                  <strong>
+                    {selectedMember.grade ||
+                      "未設定"}
+                  </strong>
+                </div>
+
+                <div className="profile-display-row">
+                  <span>住所</span>
+
+                  <strong>
+                    {selectedMember.address ||
+                      "未設定"}
+                  </strong>
+                </div>
+
+                <div className="profile-display-row profile-display-introduction">
+                  <span>自己紹介</span>
+
+                  <strong>
+                    {selectedMember.introduction ||
+                      "未設定"}
+                  </strong>
+                </div>
               </div>
             </section>
           </section>
@@ -3419,40 +3569,60 @@ const filteredVisibleSchedules =
         </p>
       </div>
     ) : displayedMembers.length > 0 ? (
-      displayedMembers.map((member) => (
-        <article
-          className="member-card"
-          key={member.userId}
+  displayedMembers.map((member) => (
+    <button
+      type="button"
+      className="member-card"
+      key={member.userId}
+      onClick={() =>
+        openMemberDetail(member)
+      }
+    >
+      <div className="member-icon">
+        {member.name.charAt(0)}
+      </div>
+
+      <div className="member-information">
+        <h3
+          className={`gender-name gender-${member.gender}`}
         >
-          <div className="member-icon">
-            {member.name.charAt(0)}
-          </div>
+          {member.name}
+        </h3>
 
-          <div className="member-information">
-            <h3
-              className={`gender-name gender-${member.gender}`}
-            >
-              {member.name}
-            </h3>
+        <p>
+          {member.generation
+            ? `${member.generation}期生`
+            : "何期生か未設定"}
+        </p>
 
-            <p>{member.university}</p>
+        <p>
+          {member.university ||
+            "大学未設定"}
+        </p>
 
-            <p>
-              {member.facultyDepartment}
-            </p>
+        <p>
+          {member.grade ||
+            "学年未設定"}
+        </p>
 
-            <p>
-              {member.grade}
+        <p>
+          {calculateAge(member.birthday) !==
+          null
+            ? `${calculateAge(
+                member.birthday,
+              )}歳`
+            : "年齢未設定"}
+        </p>
+      </div>
 
-              {calculateAge(member.birthday) !==
-                null &&
-                `・${calculateAge(
-                  member.birthday,
-                )}歳`}
-            </p>
-          </div>
-        </article>
-      ))
+      <span
+        className="member-card-arrow"
+        aria-hidden="true"
+      >
+        ›
+      </span>
+    </button>
+  ))
     ) : (
       <div className="member-list-empty">
         <p>
