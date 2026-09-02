@@ -1,4 +1,7 @@
-import { useState } from "react";
+import {
+  type ChangeEvent,
+  useState,
+} from "react";
 import { supabase } from "./lib/supabase";
 import "./OnboardingFlow.css";
 
@@ -30,6 +33,7 @@ export type AppUser = {
   generation: string;
   address: string;
   introduction: string;
+  avatarUrl: string;
   groups: GroupMembership[];
   activeGroupId: string;
 };
@@ -177,20 +181,21 @@ function OnboardingFlow({
 }: OnboardingFlowProps) {
   const isGroupOnly = mode === "group-only";
 
-    const emptyUser: AppUser = {
-    name: "",
-    email: "",
-    gender: "" as Gender,
-    birthday: "",
-    university: "",
-    facultyDepartment: "",
-    grade: "",
-    generation: "",
-    address: "",
-    introduction: "",
-    groups: [],
-    activeGroupId: "",
-  };
+  const emptyUser: AppUser = {
+  name: "",
+  email: "",
+  gender: "" as Gender,
+  birthday: "",
+  university: "",
+  facultyDepartment: "",
+  grade: "",
+  generation: "",
+  address: "",
+  introduction: "",
+  avatarUrl: "",
+  groups: [],
+  activeGroupId: "",
+};
 
   const baseUser = initialUser ?? emptyUser;
 
@@ -269,6 +274,12 @@ const [isSubmitting, setIsSubmitting] =
   const [introduction, setIntroduction] =
     useState(baseUser.introduction ?? "");
 
+  const [avatarFile, setAvatarFile] =
+    useState<File | null>(null);
+
+  const [avatarPreview, setAvatarPreview] =
+    useState(baseUser.avatarUrl ?? "");
+
   const [searchResults, setSearchResults] =
     useState<CircleGroup[]>([]);
 
@@ -294,6 +305,90 @@ const [isSubmitting, setIsSubmitting] =
       return nextErrors;
     });
   };
+
+  const handleAvatarChange = (
+  event: ChangeEvent<HTMLInputElement>,
+) => {
+  const file =
+    event.target.files?.[0];
+
+  if (!file) {
+    return;
+  }
+
+  if (!file.type.startsWith("image/")) {
+    alert(
+      "画像ファイルを選択してください。",
+    );
+    event.target.value = "";
+    return;
+  }
+
+  if (file.size > 5 * 1024 * 1024) {
+    alert(
+      "プロフィール画像は5MB以下にしてください。",
+    );
+    event.target.value = "";
+    return;
+  }
+
+  setAvatarFile(file);
+
+  const reader = new FileReader();
+
+  reader.onload = () => {
+    setAvatarPreview(
+      typeof reader.result === "string"
+        ? reader.result
+        : "",
+    );
+  };
+
+  reader.readAsDataURL(file);
+};
+
+const uploadAvatar = async (
+  userId: string,
+  file: File,
+): Promise<string | null> => {
+  const avatarPath =
+    `${userId}/avatar`;
+
+  const { error } =
+    await supabase.storage
+      .from("avatars")
+      .upload(
+        avatarPath,
+        file,
+        {
+          upsert: true,
+          contentType: file.type,
+          cacheControl: "0",
+        },
+      );
+
+  if (error) {
+    console.error(
+      "プロフィール画像アップロードエラー:",
+      error,
+    );
+
+    setAuthError(
+      "プロフィール画像を保存できませんでした。",
+    );
+
+    return null;
+  }
+
+  const { data } =
+    supabase.storage
+      .from("avatars")
+      .getPublicUrl(
+        avatarPath,
+      );
+
+  return `${data.publicUrl}?v=${Date.now()}`;
+};
 
   const validateAccountInformation = async () => {
   const nextErrors: Record<string, string> = {};
@@ -368,18 +463,19 @@ const [isSubmitting, setIsSubmitting] =
   } = await supabase
     .from("profiles")
         .select(
-      `
-        name,
-        gender,
-        birthday,
-        university,
-        department,
-        grade,
-        generation,
-        address,
-        introduction
-      `,
-    )
+  `
+    name,
+    gender,
+    birthday,
+    university,
+    department,
+    grade,
+    generation,
+    address,
+    introduction,
+    avatar_url
+  `,
+)
     
     .eq("id", authData.user.id)
     .single();
@@ -494,6 +590,8 @@ const loggedInAppUser: AppUser = {
     profile.address ?? "",
   introduction:
     profile.introduction ?? "",
+  avatarUrl:
+    profile.avatar_url ?? "",
   groups: memberships,
   activeGroupId,
 };
@@ -944,33 +1042,53 @@ onComplete(
   }
 
   if (!authData.session) {
-    setAuthError(
-      "メール確認が必要です。届いたメールを確認してからログインしてください。",
+  setAuthError(
+    "メール確認が必要です。届いたメールを確認してからログインしてください。",
+  );
+
+  setIsSubmitting(false);
+  return;
+}
+
+let uploadedAvatarUrl = "";
+
+if (avatarFile) {
+  const avatarUrl =
+    await uploadAvatar(
+      authData.user.id,
+      avatarFile,
     );
 
+  if (!avatarUrl) {
     setIsSubmitting(false);
     return;
   }
 
-  const { error: profileError } =
+  uploadedAvatarUrl =
+    avatarUrl;
+}
+
+const { error: profileError } =
     await supabase
       .from("profiles")
-            .insert({
-        id: authData.user.id,
-        name: name.trim(),
-        gender: gender as Gender,
-        birthday,
-        university: university.trim(),
-        department:
-          facultyDepartment.trim(),
-        grade,
-        generation:
-          Number(generation),
-        address:
-          address.trim(),
-        introduction:
-          introduction.trim(),
-      });
+      .insert({
+  id: authData.user.id,
+  name: name.trim(),
+  gender: gender as Gender,
+  birthday,
+  university: university.trim(),
+  department:
+    facultyDepartment.trim(),
+  grade,
+  generation:
+    Number(generation),
+  address:
+    address.trim(),
+  introduction:
+    introduction.trim(),
+  avatar_url:
+    uploadedAvatarUrl || null,
+});
       
   if (profileError) {
     await supabase.auth.signOut();
@@ -991,22 +1109,24 @@ onComplete(
     return;
   }
 
-    const userBeforeGroup: AppUser = {
-    ...baseUser,
-    name: name.trim(),
-    email: email.trim(),
-    gender: gender as Gender,
-    birthday,
-    university: university.trim(),
-    facultyDepartment:
-      facultyDepartment.trim(),
-    grade,
-    generation,
-    address:
-      address.trim(),
-    introduction:
-      introduction.trim(),
-  };
+   const userBeforeGroup: AppUser = {
+  ...baseUser,
+  name: name.trim(),
+  email: email.trim(),
+  gender: gender as Gender,
+  birthday,
+  university: university.trim(),
+  facultyDepartment:
+    facultyDepartment.trim(),
+  grade,
+  generation,
+  address:
+    address.trim(),
+  introduction:
+    introduction.trim(),
+  avatarUrl:
+    uploadedAvatarUrl,
+};
 
   const completedUser =
     await executeGroupSelection(
@@ -1672,8 +1792,43 @@ onComplete(
               </span>
             </div>
 
-            <label className="onboarding-field">
-              <span>性別</span>
+<div className="onboarding-avatar-picker">
+  <label className="onboarding-avatar-button">
+    <div className="onboarding-avatar-preview">
+      {avatarPreview ? (
+        <img
+          src={avatarPreview}
+          alt="プロフィール画像"
+        />
+      ) : (
+        <span>
+          {name.trim().charAt(0) || "?"}
+        </span>
+      )}
+
+      <div className="onboarding-avatar-camera">
+        📷
+      </div>
+    </div>
+
+    <input
+      type="file"
+      accept="image/*"
+      onChange={handleAvatarChange}
+    />
+  </label>
+
+  <strong>
+    プロフィール画像
+  </strong>
+
+  <small>
+    任意・タップして写真を選択
+  </small>
+</div>
+
+<label className="onboarding-field">
+  <span>性別</span>
 
               <select
                 value={gender}

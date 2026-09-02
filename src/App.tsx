@@ -85,6 +85,7 @@ type AdminMemberProfile = {
   generation: number | string | null;
   address: string | null;
   introduction: string | null;
+  avatar_url: string | null;
 };
 
 type AdminMemberDatabaseRow = {
@@ -107,6 +108,7 @@ type AdminMember = {
   generation: string;
   address: string;
   introduction: string;
+  avatarUrl: string;
   role: MemberRole;
 };
 
@@ -412,16 +414,17 @@ const [adminActionError, setAdminActionError] =
         .from("profiles")
         .select(
           `
-            name,
-            gender,
-            birthday,
-            university,
-            department,
-            grade,
-            generation,
-            address,
-            introduction
-          `,
+  name,
+  gender,
+  birthday,
+  university,
+  department,
+  grade,
+  generation,
+  address,
+  introduction,
+  avatar_url
+`,
         )
         .eq("id", userId)
         .single();
@@ -559,9 +562,11 @@ const [adminActionError, setAdminActionError] =
         address:
           profile.address ?? "",
         introduction:
-          profile.introduction ?? "",
-        groups:
-          memberships,
+  profile.introduction ?? "",
+avatarUrl:
+  profile.avatar_url ?? "",
+groups:
+  memberships,
         activeGroupId,
       };
 
@@ -665,26 +670,33 @@ const [adminActionError, setAdminActionError] =
   }, []);
 
     const [profileDraft, setProfileDraft] =
-    useState({
-      name: loggedInUser?.name ?? "",
-      gender:
-        loggedInUser?.gender ??
-        ("" as Gender | ""),
-      birthday:
-        loggedInUser?.birthday ?? "",
-      university:
-        loggedInUser?.university ?? "",
-      facultyDepartment:
-        loggedInUser?.facultyDepartment ?? "",
-      grade:
-        loggedInUser?.grade ?? "",
-      generation:
-        loggedInUser?.generation ?? "",
-      address:
-        loggedInUser?.address ?? "",
-      introduction:
-        loggedInUser?.introduction ?? "",
-    });
+  useState({
+    name: loggedInUser?.name ?? "",
+    gender:
+      loggedInUser?.gender ??
+      ("" as Gender | ""),
+    birthday:
+      loggedInUser?.birthday ?? "",
+    university:
+      loggedInUser?.university ?? "",
+    facultyDepartment:
+      loggedInUser?.facultyDepartment ?? "",
+    grade:
+      loggedInUser?.grade ?? "",
+    generation:
+      loggedInUser?.generation ?? "",
+    address:
+      loggedInUser?.address ?? "",
+    introduction:
+      loggedInUser?.introduction ?? "",
+    avatarUrl:
+      loggedInUser?.avatarUrl ?? "",
+  });
+
+const [
+  profileAvatarFile,
+  setProfileAvatarFile,
+] = useState<File | null>(null);
 
   const storedGroups = loadStoredGroups();
 
@@ -702,23 +714,23 @@ const [adminActionError, setAdminActionError] =
     );
 
   const currentMember: Member = {
-    id: 1,
-    name: loggedInUser?.name ?? "",
-    gender:
-      loggedInUser?.gender ?? "male",
-    birthday:
-      loggedInUser?.birthday ?? "",
-    university:
-      loggedInUser?.university ?? "",
-    facultyDepartment:
-      loggedInUser?.facultyDepartment ?? "",
-    grade:
-      loggedInUser?.grade ?? "未設定",
-    introduction:
-      loggedInUser?.introduction ?? "",
-    role:
-      activeMembership?.role ?? "member",
-  };
+  id: 1,
+  name: loggedInUser?.name ?? "",
+  gender:
+    loggedInUser?.gender ?? "male",
+  birthday:
+    loggedInUser?.birthday ?? "",
+  university:
+    loggedInUser?.university ?? "",
+  facultyDepartment:
+    loggedInUser?.facultyDepartment ?? "",
+  grade:
+    loggedInUser?.grade ?? "未設定",
+  introduction:
+    loggedInUser?.introduction ?? "",
+  role:
+    activeMembership?.role ?? "member",
+};
 
   const isAdmin =
     currentMember.role === "admin";
@@ -884,24 +896,26 @@ const adminCandidates = adminMembers.filter(
     }
 
     setProfileDraft({
-      name: loggedInUser.name,
-      gender:
-        loggedInUser.gender ?? "",
-      birthday:
-        loggedInUser.birthday ?? "",
-      university:
-        loggedInUser.university ?? "",
-      facultyDepartment:
-        loggedInUser.facultyDepartment ?? "",
-      grade:
-        loggedInUser.grade ?? "",
-      generation:
-        loggedInUser.generation ?? "",
-      address:
-        loggedInUser.address ?? "",
-      introduction:
-        loggedInUser.introduction ?? "",
-    });
+  name: loggedInUser.name,
+  gender:
+    loggedInUser.gender ?? "",
+  birthday:
+    loggedInUser.birthday ?? "",
+  university:
+    loggedInUser.university ?? "",
+  facultyDepartment:
+    loggedInUser.facultyDepartment ?? "",
+  grade:
+    loggedInUser.grade ?? "",
+  generation:
+    loggedInUser.generation ?? "",
+  address:
+    loggedInUser.address ?? "",
+  introduction:
+    loggedInUser.introduction ?? "",
+  avatarUrl:
+    loggedInUser.avatarUrl ?? "",
+  });
   }, [loggedInUser]);
 
     const resetProfileDraft = () => {
@@ -910,49 +924,56 @@ const adminCandidates = adminMembers.filter(
     }
 
     setProfileDraft({
-      name: loggedInUser.name,
-      gender:
-        loggedInUser.gender ?? "",
-      birthday:
-        loggedInUser.birthday ?? "",
-      university:
-        loggedInUser.university ?? "",
-      facultyDepartment:
-        loggedInUser.facultyDepartment ?? "",
-      grade:
-        loggedInUser.grade ?? "",
-      generation:
-        loggedInUser.generation ?? "",
-      address:
-        loggedInUser.address ?? "",
-      introduction:
-        loggedInUser.introduction ?? "",
-    });
+  name: loggedInUser.name,
+  gender:
+    loggedInUser.gender ?? "",
+  birthday:
+    loggedInUser.birthday ?? "",
+  university:
+    loggedInUser.university ?? "",
+  facultyDepartment:
+    loggedInUser.facultyDepartment ?? "",
+  grade:
+    loggedInUser.grade ?? "",
+  generation:
+    loggedInUser.generation ?? "",
+  address:
+    loggedInUser.address ?? "",
+  introduction:
+    loggedInUser.introduction ?? "",
+  avatarUrl:
+    loggedInUser.avatarUrl ?? "",
+});
+
+setProfileAvatarFile(null);
   };
 
   const isProfileDirty =
-    isProfileEditing &&
-    loggedInUser !== null &&
-    (
-      profileDraft.name !==
-        loggedInUser.name ||
-      profileDraft.gender !==
-        (loggedInUser.gender ?? "") ||
-      profileDraft.birthday !==
-        (loggedInUser.birthday ?? "") ||
-      profileDraft.university !==
-        (loggedInUser.university ?? "") ||
-      profileDraft.facultyDepartment !==
-        (loggedInUser.facultyDepartment ?? "") ||
-      profileDraft.grade !==
-        (loggedInUser.grade ?? "") ||
-      profileDraft.generation !==
-        (loggedInUser.generation ?? "") ||
-      profileDraft.address !==
-        (loggedInUser.address ?? "") ||
-      profileDraft.introduction !==
-        (loggedInUser.introduction ?? "")
-    );
+  isProfileEditing &&
+  loggedInUser !== null &&
+  (
+    profileDraft.name !==
+      loggedInUser.name ||
+    profileDraft.gender !==
+      (loggedInUser.gender ?? "") ||
+    profileDraft.birthday !==
+      (loggedInUser.birthday ?? "") ||
+    profileDraft.university !==
+      (loggedInUser.university ?? "") ||
+    profileDraft.facultyDepartment !==
+      (loggedInUser.facultyDepartment ?? "") ||
+    profileDraft.grade !==
+      (loggedInUser.grade ?? "") ||
+    profileDraft.generation !==
+      (loggedInUser.generation ?? "") ||
+    profileDraft.address !==
+      (loggedInUser.address ?? "") ||
+    profileDraft.introduction !==
+      (loggedInUser.introduction ?? "") ||
+    profileDraft.avatarUrl !==
+      (loggedInUser.avatarUrl ?? "") ||
+    profileAvatarFile !== null
+  );
 
   const [selectedAttendance, setSelectedAttendance] =
     useState<AttendanceStatus>("未回答");
@@ -1021,7 +1042,7 @@ const adminCandidates = adminMembers.filter(
     `
       user_id,
       role,
-     profiles!group_members_user_id_fkey (
+    profiles!group_members_user_id_fkey (
   name,
   gender,
   birthday,
@@ -1030,7 +1051,8 @@ const adminCandidates = adminMembers.filter(
   grade,
   generation,
   address,
-  introduction
+  introduction,
+  avatar_url
 )
     `,
   )
@@ -1081,6 +1103,8 @@ const adminCandidates = adminMembers.filter(
       profile.address ?? "",
     introduction:
       profile.introduction ?? "",
+    avatarUrl:
+      profile.avatar_url ?? "",
     role: row.role,
   },
 ];
@@ -1131,6 +1155,8 @@ if (currentProfile) {
     currentProfile.address,
   introduction:
     currentProfile.introduction,
+  avatarUrl:
+    currentProfile.avatarUrl,
 };
 
       saveStoredUser(
@@ -1542,7 +1568,53 @@ const relinquishAdminRole = async () => {
   setIsRelinquishConfirmOpen(false);
 };
 
-  const saveProfile = async () => {
+  const uploadProfileAvatar = async (
+  userId: string,
+  file: File,
+): Promise<string | null> => {
+  const avatarPath =
+    `${userId}/avatar`;
+
+  const { error } =
+    await supabase.storage
+      .from("avatars")
+      .upload(
+        avatarPath,
+        file,
+        {
+          upsert: true,
+          contentType: file.type,
+          cacheControl: "0",
+        },
+      );
+
+  if (error) {
+    console.error(
+      "プロフィール画像アップロードエラー:",
+      error,
+    );
+
+    alert(
+      "プロフィール画像を保存できませんでした。",
+    );
+
+    return null;
+  }
+
+  const { data } =
+    supabase.storage
+      .from("avatars")
+      .getPublicUrl(
+        avatarPath,
+      );
+
+  return `${data.publicUrl}?v=${Date.now()}`;
+};
+
+const saveProfile = async () => {
+  if (!loggedInUser) {
+    return;
+  }
   if (!loggedInUser) {
     return;
   }
@@ -1617,31 +1689,51 @@ const relinquishAdminRole = async () => {
   }
 
   if (!currentAuthUserId) {
-    alert(
-      "ログインユーザーを確認できませんでした。",
+  alert(
+    "ログインユーザーを確認できませんでした。",
+  );
+  return;
+}
+
+let nextAvatarUrl =
+  loggedInUser.avatarUrl ?? "";
+
+if (profileAvatarFile) {
+  const uploadedAvatarUrl =
+    await uploadProfileAvatar(
+      currentAuthUserId,
+      profileAvatarFile,
     );
+
+  if (!uploadedAvatarUrl) {
     return;
   }
 
-    const normalizedProfile = {
-    name: profileDraft.name.trim(),
-    gender:
-      profileDraft.gender as Gender,
-    birthday:
-      profileDraft.birthday,
-    university:
-      profileDraft.university.trim(),
-    facultyDepartment:
-      profileDraft.facultyDepartment.trim(),
-    grade:
-      profileDraft.grade,
-    generation:
-      profileDraft.generation.trim(),
-    address:
-      profileDraft.address.trim(),
-    introduction:
-      profileDraft.introduction.trim(),
-  };
+  nextAvatarUrl =
+    uploadedAvatarUrl;
+}
+
+  const normalizedProfile = {
+  name: profileDraft.name.trim(),
+  gender:
+    profileDraft.gender as Gender,
+  birthday:
+    profileDraft.birthday,
+  university:
+    profileDraft.university.trim(),
+  facultyDepartment:
+    profileDraft.facultyDepartment.trim(),
+  grade:
+    profileDraft.grade,
+  generation:
+    profileDraft.generation.trim(),
+  address:
+    profileDraft.address.trim(),
+  introduction:
+    profileDraft.introduction.trim(),
+  avatarUrl:
+    nextAvatarUrl,
+};
 
   const {
     data: updatedProfile,
@@ -1668,6 +1760,8 @@ const relinquishAdminRole = async () => {
         normalizedProfile.address,
       introduction:
         normalizedProfile.introduction,
+      avatar_url:
+        normalizedProfile.avatarUrl || null,
     })
     .eq("id", currentAuthUserId)
     .select("id")
@@ -1696,9 +1790,11 @@ const relinquishAdminRole = async () => {
   saveStoredUser(updatedUser);
   setLoggedInUser(updatedUser);
     setProfileDraft(
-    normalizedProfile,
-  );
-  setIsProfileEditing(false);
+  normalizedProfile,
+);
+
+setProfileAvatarFile(null);
+setIsProfileEditing(false);
 
   setAdminMembers(
   (currentMembers) =>
@@ -1724,7 +1820,9 @@ const relinquishAdminRole = async () => {
           address:
             normalizedProfile.address,
           introduction:
-             normalizedProfile.introduction,
+            normalizedProfile.introduction,
+          avatarUrl:
+            normalizedProfile.avatarUrl,
         }
         : member,
     ),
@@ -3042,7 +3140,14 @@ const openProfileEdit = () => {
             <section className="profile-display-card">
               <div className="profile-display-header">
                 <div className="profile-display-icon">
-                  {selectedMember.name.charAt(0)}
+                  {selectedMember.avatarUrl ? (
+                    <img
+                      src={selectedMember.avatarUrl}
+                      alt={`${selectedMember.name}のプロフィール画像`}
+                    />
+                  ) : (
+                    selectedMember.name.charAt(0)
+                  )}
                 </div>
 
                 <div>
@@ -3569,17 +3674,24 @@ const openProfileEdit = () => {
         </p>
       </div>
     ) : displayedMembers.length > 0 ? (
-  displayedMembers.map((member) => (
-    <button
-      type="button"
-      className="member-card"
-      key={member.userId}
-      onClick={() =>
-        openMemberDetail(member)
-      }
+      displayedMembers.map((member) => (
+        <button
+          type="button"
+          className="member-card"
+          key={member.userId}
+          onClick={() =>
+          openMemberDetail(member)
+    }
     >
       <div className="member-icon">
-        {member.name.charAt(0)}
+        {member.avatarUrl ? (
+          <img
+            src={member.avatarUrl}
+            alt=""
+          />
+        ) : (
+          member.name.charAt(0)
+        )}
       </div>
 
       <div className="member-information">
@@ -3647,7 +3759,14 @@ const openProfileEdit = () => {
                     <section className="profile-display-card">
                       <div className="profile-display-header">
                         <div className="profile-display-icon">
-                          {loggedInUser?.name.charAt(0)}
+                          {loggedInUser?.avatarUrl ? (
+                            <img
+                              src={loggedInUser.avatarUrl}
+                              alt="プロフィール画像"
+                            />
+                          ) : (
+                            loggedInUser?.name.charAt(0)
+                          )}
                         </div>
 
                         <div>
@@ -3898,9 +4017,102 @@ const openProfileEdit = () => {
 )}
 
                   {isProfileEditing && (
-                  <div className="profile-form">
-                  <label>
-                    名前
+  <div className="profile-form">
+    <div className="profile-avatar-picker">
+      <label className="profile-avatar-button">
+        <div className="profile-avatar-preview">
+          {profileDraft.avatarUrl ? (
+            <img
+              src={profileDraft.avatarUrl}
+              alt="プロフィール画像"
+            />
+          ) : (
+            <span>
+              {profileDraft.name
+                .trim()
+                .charAt(0) || "?"}
+            </span>
+          )}
+
+          <div className="profile-avatar-camera">
+            📷
+          </div>
+        </div>
+
+        <input
+          type="file"
+          accept="image/*"
+          onChange={(event) => {
+            const file =
+              event.target.files?.[0];
+
+            if (!file) {
+              return;
+            }
+
+            if (
+              !file.type.startsWith(
+                "image/",
+              )
+            ) {
+              alert(
+                "画像ファイルを選択してください。",
+              );
+
+              event.target.value = "";
+              return;
+            }
+
+            if (
+              file.size >
+              5 * 1024 * 1024
+            ) {
+              alert(
+                "プロフィール画像は5MB以下にしてください。",
+              );
+
+              event.target.value = "";
+              return;
+            }
+
+            setProfileAvatarFile(
+              file,
+            );
+
+            const reader =
+              new FileReader();
+
+            reader.onload = () => {
+              setProfileDraft(
+                (current) => ({
+                  ...current,
+                  avatarUrl:
+                    typeof reader.result ===
+                    "string"
+                      ? reader.result
+                      : current.avatarUrl,
+                }),
+              );
+            };
+
+            reader.readAsDataURL(
+              file,
+            );
+          }}
+        />
+      </label>
+
+      <strong>
+        プロフィール画像
+      </strong>
+
+      <small>
+        任意・タップして変更
+      </small>
+    </div>
+
+    <label>
+      名前
 
                     <input
                       type="text"

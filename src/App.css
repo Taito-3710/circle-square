@@ -312,6 +312,7 @@ textarea {
 .member-card:active {
   transform: scale(0.99);
 }
+
 .member-icon {
   width: 56px;
   height: 56px;
@@ -323,6 +324,14 @@ textarea {
   place-items: center;
   font-size: 20px;
   font-weight: bold;
+  overflow: hidden;
+}
+
+.member-icon img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
 }
 
 .member-card h3 {
@@ -342,6 +351,83 @@ textarea {
   background-color: white;
   display: grid;
   gap: 17px;
+}
+
+/* プロフィール画像の変更 */
+
+.profile-avatar-picker {
+  padding: 4px 0 8px;
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+}
+
+.profile-avatar-button {
+  display: block !important;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.profile-avatar-button input {
+  display: none !important; 
+}
+
+.profile-avatar-preview {
+  width: 104px;
+  height: 104px;
+  border: 3px solid #ffffff;
+  border-radius: 50%;
+  background-color: #e5f2ef;
+  color: #2f7668;
+  display: grid;
+  place-items: center;
+  position: relative;
+  font-size: 34px;
+  font-weight: 900;
+  overflow: visible;
+  box-shadow:
+    0 0 0 1px #d8e2df,
+    0 8px 22px
+      rgba(40, 70, 63, 0.12);
+}
+
+.profile-avatar-preview img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  display: block;
+  object-fit: cover;
+}
+
+.profile-avatar-camera {
+  width: 34px;
+  height: 34px;
+  border: 3px solid #ffffff;
+  border-radius: 50%;
+  background-color: #2f7668;
+  display: grid;
+  place-items: center;
+  position: absolute;
+  right: -3px;
+  bottom: 1px;
+  font-size: 15px;
+  line-height: 1;
+}
+
+.profile-avatar-picker > strong {
+  margin-top: 5px;
+  color: #35433f;
+  font-size: 12px;
+}
+
+.profile-avatar-picker > small {
+  color: #87918e;
+  font-size: 10px;
+}
+
+.profile-avatar-button:active
+.profile-avatar-preview {
+  transform: scale(0.98);
 }
 
 .profile-form label {
@@ -1926,6 +2012,14 @@ textarea.schedule-form-input {
   place-items: center;
   font-size: 20px;
   font-weight: bold;
+  overflow: hidden;
+}
+
+.profile-display-icon img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
 }
 
 .profile-display-header h3 {
